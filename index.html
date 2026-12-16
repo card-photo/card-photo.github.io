@@ -3,128 +3,138 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0f1720">
+<meta name="theme-color" content="#F1F6FC">
 <title>مسح بطاقة — تصوير الوش والظهر</title>
 <style>
   :root{
-    --bg:#0f1720; --panel:#17212b; --panel2:#1e2a36; --line:#2b3a49;
-    --txt:#e8eef4; --dim:#93a6b8; --ok:#35b57a; --bad:#e0574f; --warn:#e8a33d; --acc:#2bb3a3;
+    --bg:#F1F6FC; --card:#FFFFFF; --line:#D3E2F4; --txt:#12212E; --dim:#5B7288;
+    --acc:#1F6FD0; --acc2:#4C9BE8; --ok:#1E7F4F; --okbg:#EAF6EF; --bad:#B03A2E; --badbg:#FDF0EE;
   }
-  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
-  html,body{margin:0;padding:0;background:var(--bg);color:var(--txt);
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--txt);
     font-family:-apple-system,"Segoe UI","Noto Sans Arabic",Tahoma,Arial,sans-serif}
-  body{min-height:100vh;display:flex;justify-content:center}
-  .wrap{width:100%;max-width:480px;min-height:100vh;display:flex;flex-direction:column;
-    padding:12px 14px calc(12px + env(safe-area-inset-bottom));gap:10px}
-  header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:4px}
-  h1{font-size:17px;margin:0;font-weight:700;letter-spacing:0}
-  .steps{display:flex;gap:6px;align-items:center}
-  .step{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:13px;
-    background:var(--panel2);color:var(--dim);border:1px solid var(--line);font-weight:700}
-  .step.on{background:var(--acc);color:#06231f;border-color:var(--acc)}
-  .step.done{background:#1c4a3c;color:var(--ok);border-color:#2b6b55}
-  #stage{position:relative;width:100%;aspect-ratio:3/4;background:#0a1016;border-radius:16px;
-    overflow:hidden;border:1px solid var(--line);flex:0 0 auto}
+  .app{height:100dvh;max-width:520px;margin:0 auto;display:flex;flex-direction:column;
+    padding:14px 16px calc(14px + env(safe-area-inset-bottom));overflow:hidden}
+  .screen{display:none;flex-direction:column;flex:1;min-height:0;gap:10px}
+  .screen.on{display:flex}
+  h1{font-size:26px;line-height:1.25;margin:0;font-weight:800}
+  .lead{font-size:16px;color:var(--dim);margin:0;line-height:1.5}
+  ul.tips{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+  ul.tips li{display:flex;gap:10px;align-items:flex-start;font-size:16px;line-height:1.45}
+  ul.tips .n{flex:0 0 26px;height:26px;border-radius:50%;background:var(--acc);color:#fff;
+    font-size:14px;font-weight:800;display:grid;place-items:center}
+  .name{width:100%;background:var(--card);border:1px solid var(--line);color:var(--txt);
+    font:inherit;font-size:16px;border-radius:14px;padding:14px;text-align:right;min-height:52px}
+  .name::placeholder{color:#8AA0B4}
+  button{appearance:none;border:1px solid var(--acc);background:var(--acc);color:#fff;font:inherit;
+    font-size:18px;font-weight:800;border-radius:16px;min-height:56px;padding:0 18px;cursor:pointer;
+    display:flex;align-items:center;justify-content:center;gap:8px;width:100%}
+  button:active{transform:translateY(1px)}
+  button.ghost{background:transparent;color:var(--acc);border-color:var(--line);font-size:16px;min-height:48px;font-weight:700}
+  button:disabled{opacity:.45}
+  .bottom{margin-top:auto;display:flex;flex-direction:column;gap:8px}
+  .top{display:flex;align-items:center;gap:10px;min-height:44px}
+  .top h2{font-size:19px;margin:0;font-weight:800;flex:1}
+  .back{border:0;background:transparent;color:var(--acc);font-size:15px;font-weight:700;
+    min-height:44px;width:auto;padding:0 6px;flex:0 0 auto}
+  .dots{display:flex;gap:6px}
+  .dot{width:10px;height:10px;border-radius:50%;background:#C9DAEC}
+  .dot.on{background:var(--acc)}
+  #stage{position:relative;flex:1;min-height:0;border-radius:18px;overflow:hidden;
+    background:#DCE8F6;border:1px solid var(--line)}
   #cam,#still{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
   #still{display:none}
-  #guide{position:absolute;pointer-events:none;border:2px dashed rgba(255,255,255,.55);
-    border-radius:10px;box-shadow:0 0 0 9999px rgba(6,10,14,.55)}
-  #guide .cn{position:absolute;width:26px;height:26px;border:3px solid var(--acc);border-radius:4px}
-  #guide .cn.tl{top:-3px;right:-3px;border-left:0;border-bottom:0;border-top-left-radius:10px}
-  #guide .cn.tr{top:-3px;left:-3px;border-right:0;border-bottom:0;border-top-right-radius:10px}
-  #guide .cn.bl{bottom:-3px;right:-3px;border-left:0;border-top:0;border-bottom-left-radius:10px}
-  #guide .cn.br{bottom:-3px;left:-3px;border-right:0;border-top:0;border-bottom-right-radius:10px}
-  #guideLabel{position:absolute;top:-30px;right:0;font-size:12px;color:#dbe7f1;
-    background:rgba(10,16,22,.72);padding:3px 8px;border-radius:8px;white-space:nowrap}
-  #hint{font-size:13px;color:var(--dim);text-align:center;line-height:1.6;min-height:38px}
-  .name{width:100%;background:var(--panel);border:1px solid var(--line);color:var(--txt);
-    font:inherit;font-size:14px;border-radius:12px;padding:12px 14px;text-align:right}
-  .name::placeholder{color:#6f8497}
-  .row{display:flex;gap:10px}
-  button,.btn{appearance:none;border:1px solid var(--line);background:var(--panel2);color:var(--txt);
-    font:inherit;font-size:16px;font-weight:700;border-radius:14px;padding:15px 16px;cursor:pointer;
-    display:flex;align-items:center;justify-content:center;gap:8px;flex:1;min-height:56px}
-  button:active,.btn:active{transform:translateY(1px)}
-  button.primary{background:var(--acc);border-color:var(--acc);color:#04231f}
-  button.ok{background:var(--ok);border-color:var(--ok);color:#062018}
-  button:disabled{opacity:.45;cursor:not-allowed}
-  button.ghost{background:transparent}
-  .panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px}
-  .panel.bad{border-color:#6d2f2b;background:#241a1a}
-  .panel.good{border-color:#265c47;background:#152a22}
-  .vtitle{font-size:16px;font-weight:800;margin:0 0 8px;display:flex;align-items:center;gap:8px}
-  .panel.bad .vtitle{color:#ff9c94}
-  .panel.good .vtitle{color:#7ee2b0}
-  .item{margin:0 0 10px;padding:0 0 0 0}
-  .item b{display:block;font-size:14px;margin-bottom:3px}
-  .item span{display:block;font-size:13px;color:#c3d0dc;line-height:1.55}
-  .item i{display:block;font-size:11.5px;color:var(--dim);font-style:normal;margin-top:3px;direction:ltr;text-align:right}
-  .thumb{width:100%;border-radius:12px;border:1px solid var(--line);display:block;background:#0a1016}
-  .thumbs{display:flex;flex-direction:column;gap:12px}
-  .thumbs .cap{font-size:12px;color:var(--dim);margin:6px 0 0}
-  footer{font-size:11.5px;color:#7f93a6;line-height:1.6;text-align:center;margin-top:auto;padding:6px 2px 0}
-  .spin{width:18px;height:18px;border:2px solid rgba(255,255,255,.25);border-top-color:#fff;
-    border-radius:50%;animation:sp .7s linear infinite}
+  #guide{position:absolute;pointer-events:none;border:2px dashed var(--acc);border-radius:12px;
+    box-shadow:0 0 0 9999px rgba(241,246,252,.62)}
+  #guide .cn{position:absolute;width:26px;height:26px;border:3px solid var(--acc);border-radius:6px}
+  #guide .cn.tl{top:-3px;right:-3px;border-left:0;border-bottom:0}
+  #guide .cn.tr{top:-3px;left:-3px;border-right:0;border-bottom:0}
+  #guide .cn.bl{bottom:-3px;right:-3px;border-left:0;border-top:0}
+  #guide .cn.br{bottom:-3px;left:-3px;border-right:0;border-top:0}
+  #guideLabel{position:absolute;top:-32px;right:0;font-size:13px;color:#fff;background:var(--acc);
+    padding:4px 10px;border-radius:10px;white-space:nowrap}
+  #hint{font-size:15px;color:var(--dim);text-align:center;line-height:1.4;margin:0;min-height:20px}
+  .mid{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;justify-content:center;overflow:hidden}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;
+    box-shadow:0 2px 10px rgba(31,111,208,.07)}
+  .card.good{border-color:#BFE3CE;background:var(--okbg)}
+  .card.bad{border-color:#F0C4BE;background:var(--badbg)}
+  .vtitle{font-size:19px;font-weight:800;margin:0 0 8px;display:flex;align-items:center;gap:8px}
+  .card.good .vtitle{color:var(--ok)}
+  .card.bad .vtitle{color:var(--bad)}
+  .why{font-size:15px;line-height:1.5;color:var(--txt);margin:0 0 6px}
+  .why b{display:block;font-size:16px;margin-bottom:2px}
+  .why span{color:var(--dim);font-size:14px}
+  #resPreview,#donePreview{max-width:100%;max-height:32dvh;width:auto;height:auto;border-radius:14px;
+    border:1px solid var(--line);background:#fff;display:block;margin:0 auto}
+  .state{font-size:16px;font-weight:700;text-align:center;margin:0}
+  .state.ok{color:var(--ok)}
+  .state.bad{color:var(--bad)}
+  .spin{width:18px;height:18px;border:2px solid rgba(31,111,208,.25);border-top-color:var(--acc);
+    border-radius:50%;animation:sp .7s linear infinite;display:inline-block}
   @keyframes sp{to{transform:rotate(360deg)}}
   .hidden{display:none !important}
-  #intro{background:#16212b;border:1px solid #253343;border-radius:14px;padding:12px 14px;margin:10px 0 14px;font-size:15px;line-height:1.7}
-  #intro .it{font-weight:600;margin-bottom:6px}
-  #intro ul{margin:0 0 8px;padding-inline-start:20px}
-  #intro li{margin:2px 0}
-  #intro .small{font-weight:400;font-size:13px;opacity:.8;margin:0}
+  .note{font-size:12.5px;color:var(--dim);text-align:center;line-height:1.5;margin:0}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header>
-    <h1 id="title">تصوير البطاقة — الوش الأمامي</h1>
-    <div class="steps">
-      <div class="step on" id="s1">١</div>
-      <div class="step" id="s2">٢</div>
-    </div>
-  </header>
+<div class="app">
 
-  <div id="intro">
-    <div class="it">صوّر البطاقة: الوش الأول، وبعدين الظهر.</div>
-    <ul>
-      <li>خلي البطاقة كلها جوه الإطار، والحواف الأربعة باينة.</li>
-      <li>إضاءة كويسة من غير لمعة أو انعكاس على البيانات.</li>
-      <li>لو الصورة مش واضحة، الصفحة هتقولك إيه اللي محتاج يتظبط وتعيد.</li>
+  <section class="screen on" id="scIntro">
+    <h1>تصوير البطاقة</h1>
+    <p class="lead">صوّر الوش والظهر، والصورة توصل لصاحب الطلب أوتوماتيك.</p>
+    <ul class="tips">
+      <li><span class="n">١</span><span>خلي البطاقة كلها جوه الإطار، والحواف الأربعة باينة.</span></li>
+      <li><span class="n">٢</span><span>إضاءة كويسة من غير لمعة على البيانات.</span></li>
+      <li><span class="n">٣</span><span>لو الصورة مش واضحة، هنقولك السبب وتعيد.</span></li>
     </ul>
-    <div class="it small">الصور توصل صاحب الطلب أوتوماتيك — مش محتاج تبعت لحد.</div>
-  </div>
+    <input id="nameIn" class="name" type="text" placeholder="اسم صاحب البطاقة (اختياري)" autocomplete="off">
+    <div class="bottom">
+      <button id="btnStart">تصوير البطاقة</button>
+      <p class="note">الصفحة دي بتاخد صور البطاقة بس وتبعتها لصاحب اللينك. مفيش حسابات ولا محتوى تاني.</p>
+    </div>
+  </section>
 
-  <div id="stage">
-    <video id="cam" playsinline autoplay muted></video>
-    <canvas id="still"></canvas>
-    <div id="guide"><span id="guideLabel">حط البطاقة جوه الإطار</span>
-      <i class="cn tl"></i><i class="cn tr"></i><i class="cn bl"></i><i class="cn br"></i></div>
-  </div>
+  <section class="screen" id="scCapture">
+    <div class="top">
+      <button class="back" id="btnBack">رجوع</button>
+      <h2 id="capTitle">الوجه الأمامي</h2>
+      <div class="dots"><span class="dot on" id="d1"></span><span class="dot" id="d2"></span></div>
+    </div>
+    <div id="stage">
+      <video id="cam" playsinline autoplay muted></video>
+      <canvas id="still"></canvas>
+      <div id="guide"><span id="guideLabel">حط البطاقة جوه الإطار</span>
+        <i class="cn tl"></i><i class="cn tr"></i><i class="cn bl"></i><i class="cn br"></i></div>
+    </div>
+    <p id="hint">حط البطاقة جوه الإطار، والموبايل فوقها بالظبط.</p>
+    <div class="bottom">
+      <button id="btnShoot">تصوير</button>
+      <button class="ghost" id="btnUpload">رفع صورة من الجهاز</button>
+    </div>
+  </section>
 
-  <input id="nameIn" class="name" type="text" placeholder="اسم صاحب البطاقة (اختياري — بيتحط في اسم الملف)" autocomplete="off">
-  <div id="hint">الكارت كله جوه الإطار، والحواف الأربعة باينة، وإضاءة من غير لمعة على البيانات.</div>
+  <section class="screen" id="scResult">
+    <div class="top"><h2>النتيجة</h2></div>
+    <div class="mid">
+      <div class="card" id="verdict"></div>
+      <canvas id="resPreview" class="hidden"></canvas>
+    </div>
+    <div class="bottom" id="resActions"></div>
+  </section>
 
-  <div id="verdict" class="panel hidden"></div>
-
-  <div class="row" id="camActions">
-    <button id="btnShoot" class="primary">تصوير</button>
-    <button id="btnUpload" class="ghost">رفع صورة</button>
-  </div>
-  <div class="row hidden" id="nextActions">
-    <button id="btnRetake" class="ghost">صوّر تاني</button>
-    <button id="btnFlip" class="ghost">لف ١٨٠°</button>
-    <button id="btnNext" class="ok">تمام، الظهر</button>
-  </div>
-  <div class="row hidden" id="doneActions">
-    <button id="btnShare" class="primary">مشاركة الصورة</button>
-    <button id="btnDownload" class="ghost">تحميل</button>
-  </div>
+  <section class="screen" id="scDone">
+    <div class="top"><h2>البطاقة جاهزة</h2></div>
+    <div class="mid">
+      <canvas id="donePreview"></canvas>
+      <p class="state" id="sendState"></p>
+    </div>
+    <div class="bottom">
+      <button class="ghost" id="btnShare">مشاركة الصورة</button>
+    </div>
+  </section>
 
   <input type="file" id="fileIn" accept="image/*" class="hidden">
-
-  <footer>
-    الصفحة دي بتاخد صور البطاقة بس وتبعتها لصاحب اللينك. مفيش حسابات، مفيش محتوى تاني، ومفيش أي حاجة بتتخزن على جهاز اللي بيصوّر.
-  </footer>
 </div>
 <script>
 /* ===== core: detection + homography + quality ===== */
@@ -347,16 +357,16 @@ function composeSheet(front, back) {
 
 /* ===== analysis: locate card, measure quality, decide ===== */
 const LIM = {
-  minEdgeSupport: 0.30,     /* fraction of each side that must sit on a real edge */
-  aspectTol: 0.25,
-  guideIou: 0.25,
-  resTol: 0.55,             /* source must already carry the full 300dpi size */
-  minLap: 35,               /* Laplacian variance on the warped card */
-  maxClipHigh: 0.15,        /* blown-out pixels */
-  maxClipLow: 0.20,
-  minMean: 40, maxMean: 235,
-  maxGlare: 0.06,           /* bright, colourless, flat area = reflection */
-  minContrast: 35
+  minEdgeSupport: 0.55,     /* fraction of each side that must sit on a real edge */
+  aspectTol: 0.16,
+  guideIou: 0.55,
+  resTol: 0.97,             /* source must already carry the full 300dpi size */
+  minLap: 95,               /* Laplacian variance on the warped card */
+  maxClipHigh: 0.06,        /* blown-out pixels */
+  maxClipLow: 0.10,
+  minMean: 62, maxMean: 218,
+  maxGlare: 0.012,          /* bright, colourless, flat area = reflection */
+  minContrast: 80
 };
 
 function otsu(g) {
@@ -600,20 +610,23 @@ function analyze(srcCanvas, guide) {
   return { ok: fails.length === 0, fails: fails, m: m, det: det, card: card };
 }
 
-
 /* ===== ui ===== */
-const UPLOAD_ENDPOINT = "https://script.google.com/macros/s/AKfycbwPQfeVgbjij5GLKDt3H6HxRcuFgcMP6maDVb01rhsT6RbV2IRi-NRY4U5D1z-kDW1k/exec";   /* ← لينك الـ Web App بتاع Apps Script. سيبه فاضي = إرسال يدوي بس */
+const UPLOAD_ENDPOINT = "https://script.google.com/macros/s/AKfycbwPQfeVgbjij5GLKDt3H6HxRcuFgcMP6maDVb01rhsT6RbV2IRi-NRY4U5D1z-kDW1k/exec";
 
 const $ = function (id) { return document.getElementById(id); };
-const cam = $('cam'), still = $('still'), stage = $('stage'), guide = $('guide'), hint = $('hint'),
-  verdict = $('verdict'), fileIn = $('fileIn'), title = $('title');
-const S = { step: 'front', front: null, back: null, sheet: null, stream: null, busy: false, curSrc: null, curQuad: null, flipped: false };
+const cam = $('cam'), still = $('still'), stage = $('stage'), guide = $('guide'),
+  hint = $('hint'), fileIn = $('fileIn'), capTitle = $('capTitle');
+const S = { step: 'front', front: null, back: null, sheet: null, stream: null, busy: false, camReady: false };
 
+function screen(id) {
+  const list = document.querySelectorAll('.screen');
+  for (let i = 0; i < list.length; i++) list[i].classList.toggle('on', list[i].id === id);
+}
 function setHint(t) { hint.textContent = t; }
-function show(el, on) { el.classList.toggle('hidden', !on); }
 
 function layoutGuide() {
   const r = stage.getBoundingClientRect();
+  if (!r.width || !r.height) return;
   let gw = r.width * 0.86, gh = gw / CARD_AR;
   if (gh > r.height * 0.8) { gh = r.height * 0.8; gw = gh * CARD_AR; }
   guide.style.width = gw + 'px'; guide.style.height = gh + 'px';
@@ -632,8 +645,9 @@ function guideInImage(iw, ih) {
 }
 
 async function startCam() {
+  if (S.stream) return;
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    setHint('المتصفح ده مش بيفتح الكاميرا. استخدم «رفع صورة» من الجهاز.');
+    setHint('المتصفح ده مش بيفتح الكاميرا. استخدم «رفع صورة من الجهاز».');
     $('btnShoot').disabled = true; return;
   }
   try {
@@ -642,86 +656,25 @@ async function startCam() {
     });
     cam.srcObject = S.stream;
     await cam.play();
-    cam.style.display = 'block'; still.style.display = 'none';
-    setHint('حط البطاقة جوه الإطار، خلّي الموبايل فوقها بالظبط، وصوّر.');
+    S.camReady = true;
+    $('btnShoot').disabled = false;
+    setHint('حط البطاقة جوه الإطار، والموبايل فوقها بالظبط.');
   } catch (e) {
-    setHint('مش قادر أفتح الكاميرا (' + (e && e.name ? e.name : 'خطأ') + '). استخدم «رفع صورة» من الجهاز.');
+    S.camReady = false;
+    setHint('مش قادر أفتح الكاميرا (' + (e && e.name ? e.name : 'خطأ') + '). استخدم «رفع صورة من الجهاز».');
     $('btnShoot').disabled = true;
   }
 }
 
-function stopCam() { if (S.stream) { S.stream.getTracks().forEach(function (t) { t.stop(); }); S.stream = null; } }
-
-function verdictHTML(rep, label) {
-  if (rep.ok) {
-    return '<p class="vtitle">✓ ' + label + ' جاهز</p><div class="item"><span>المقاس ١٠١٦×٦٣٨ (٨.٦×٥.٤ سم @٣٠٠dpi)، مستوي ومقصود على الحواف.</span></div>';
-  }
-  let h = '<p class="vtitle">✕ الصورة دي مش مقبولة</p>';
-  rep.fails.slice(0, 4).forEach(function (k) {
-    const g = MSG[k] || { t: k, f: '' };
-    h += '<div class="item"><b>' + g.t + '</b><span>' + g.f + '</span></div>';
-  });
-  return h;
-}
-
-function detail(rep) {
-  const m = rep.m || {};
-  const parts = [];
-  if (m.srcW) parts.push('المقاس المقروء ' + Math.round(m.srcW) + '×' + Math.round(m.srcH));
-  if (m.lapVar !== undefined) parts.push('وضوح ' + Math.round(m.lapVar));
-  if (m.mean !== undefined) parts.push('سطوع ' + Math.round(m.mean));
-  if (m.skew !== undefined) parts.push('ميل ' + (m.skew * 100).toFixed(0) + '%');
-  if (parts.length) return '<i>' + parts.join(' · ') + '</i>';
-  return '';
-}
-
-function setThumb(canvas) {
-  still.width = canvas.width; still.height = canvas.height;
-  cx(still).drawImage(canvas, 0, 0);
-  still.style.display = 'block'; cam.style.display = 'none';
-  guide.style.display = 'none';
-}
-
-function resetStep() {
-  verdict.className = 'panel hidden'; verdict.innerHTML = '';
-  show($('nextActions'), false); show($('doneActions'), false); show($('camActions'), true);
+function openCapture(which) {
+  S.step = which;
+  capTitle.textContent = which === 'front' ? 'الوجه الأمامي' : 'الوجه الخلفي';
+  $('d1').className = 'dot on';
+  $('d2').className = 'dot' + (which === 'back' ? ' on' : '');
   still.style.display = 'none'; cam.style.display = 'block'; guide.style.display = 'block';
-  layoutGuide();
-  $('btnShoot').disabled = false;
-  setHint('حط البطاقة جوه الإطار، خلّي الموبايل فوقها بالظبط، وصوّر.');
-}
-
-async function handleSource(canvas, useGuide) {
-  if (S.busy) return;
-  S.busy = true;
-  verdict.className = 'panel'; verdict.innerHTML = '<p class="vtitle"><span class="spin"></span> بيفحص الصورة…</p>';
-  show(verdict, true);
-  await new Promise(function (r) { setTimeout(r, 30); });
-  let rep;
-  try {
-    rep = analyze(canvas, useGuide ? guideInImage(canvas.width, canvas.height) : null);
-  } catch (e) {
-    rep = { ok: false, fails: ['none'], m: {} };
-  }
-  S.busy = false;
-  const label = S.step === 'front' ? 'الوش الأمامي' : 'الظهر';
-  verdict.className = 'panel ' + (rep.ok ? 'good' : 'bad');
-  verdict.innerHTML = verdictHTML(rep, label) + detail(rep);
-  show($('camActions'), false);
-  if (rep.ok) {
-    S.curSrc = canvas; S.curQuad = rep.det.quad; S.flipped = false;
-    if (S.step === 'front') { S.front = rep.card; $('btnNext').textContent = 'تمام، الظهر'; }
-    else { S.back = rep.card; $('btnNext').textContent = 'تمام، ابعت'; }
-    setThumb(rep.card); show($('nextActions'), true);
-  } else {
-    show($('nextActions'), false); show($('doneActions'), false);
-    const retry = document.createElement('div');
-    retry.className = 'row'; retry.style.marginTop = '10px';
-    const b = document.createElement('button'); b.className = 'primary'; b.textContent = 'صوّر تاني';
-    b.onclick = function () { verdict.className = 'panel hidden'; verdict.innerHTML = ''; show($('camActions'), true); };
-    retry.appendChild(b);
-    verdict.appendChild(retry);
-  }
+  screen('scCapture');
+  requestAnimationFrame(layoutGuide);
+  startCam();
 }
 
 function grabFrame() {
@@ -730,8 +683,72 @@ function grabFrame() {
   return c;
 }
 
+function showPreview(el, c) {
+  el.width = c.width; el.height = c.height;
+  cx(el).drawImage(c, 0, 0);
+  el.classList.remove('hidden');
+}
+
+function reasons(rep) {
+  const keys = (rep.fails || []).slice(0, 2);
+  let h = '';
+  for (let i = 0; i < keys.length; i++) {
+    const g = MSG[keys[i]] || { t: keys[i], f: '' };
+    h += '<p class="why"><b>' + g.t + '</b><span>' + g.f + '</span></p>';
+  }
+  if (!h) h = '<p class="why"><b>الصورة مش واضحة</b><span>جرّب تصوّر تاني بإضاءة أحسن.</span></p>';
+  return h;
+}
+
+function addBtn(cls, text, fn) {
+  const b = document.createElement('button');
+  if (cls) b.className = cls;
+  b.textContent = text;
+  b.onclick = fn;
+  $('resActions').appendChild(b);
+  return b;
+}
+
+async function handleSource(canvas, useGuide) {
+  if (S.busy) return;
+  S.busy = true;
+  screen('scResult');
+  const box = $('verdict');
+  box.className = 'card';
+  box.innerHTML = '<p class="vtitle"><span class="spin"></span> بنفحص الصورة…</p>';
+  $('resPreview').classList.add('hidden');
+  $('resActions').innerHTML = '';
+  await new Promise(function (r) { setTimeout(r, 30); });
+  let rep;
+  try {
+    rep = analyze(canvas, useGuide ? guideInImage(canvas.width, canvas.height) : null);
+  } catch (e) {
+    rep = { ok: false, fails: ['none'], m: {} };
+  }
+  S.busy = false;
+  const label = S.step === 'front' ? 'الوجه الأمامي' : 'الوجه الخلفي';
+  $('resActions').innerHTML = '';
+  if (rep.ok) {
+    if (S.step === 'front') S.front = rep.card; else S.back = rep.card;
+    showPreview($('resPreview'), rep.card);
+    box.className = 'card good';
+    box.innerHTML = '<p class="vtitle">✓ ' + label + ' اتقري كويس</p>';
+    addBtn('', S.step === 'front' ? 'اقلب البطاقة' : 'البطاقة جاهزة', function () {
+      if (S.step === 'front') openCapture('back'); else finishCard();
+    });
+  } else {
+    box.className = 'card bad';
+    box.innerHTML = '<p class="vtitle">✕ الصورة محتاجة تتاخد تاني</p>' + reasons(rep);
+    addBtn('', 'حاول مرة أخرى', function () { openCapture(S.step); });
+  }
+}
+
+$('btnStart').onclick = function () { openCapture('front'); };
+$('btnBack').onclick = function () {
+  if (S.step === 'back' && S.front) screen('scResult'); else screen('scIntro');
+};
 $('btnShoot').onclick = function () {
-  if (!S.stream) { fileIn.click(); return; }
+  if (!S.camReady) { fileIn.click(); return; }
   handleSource(grabFrame(), true);
 };
 $('btnUpload').onclick = function () { fileIn.click(); };
@@ -751,35 +768,24 @@ fileIn.onchange = function () {
   fileIn.value = '';
 };
 
-$('btnRetake').onclick = function () {
-  if (S.step === 'front') S.front = null; else S.back = null;
-  resetStep();
-};
-$('btnFlip').onclick = function () {
-  if (!S.curSrc || !S.curQuad) return;
-  S.flipped = !S.flipped;
-  const q = S.curQuad;
-  const quad = S.flipped ? [q[2], q[3], q[0], q[1]] : q;
-  const card = warpCard(S.curSrc, quad);
-  if (!card) return;
-  if (S.step === 'front') S.front = card; else S.back = card;
-  setThumb(card);
-};
-$('btnNext').onclick = function () {
-  if (S.step === 'back') {
-    S.sheet = composeSheet(S.front, S.back);
-    setThumb(S.sheet);
-    verdict.innerHTML = '<p class="vtitle">✓ البطاقة جاهزة</p><div class="item"><span>الوش والظهر في صورة واحدة: ٨.٦ × ١١.٣ سم (١٠١٦×١٣٣٥ بكسل)، والفراغ بينهم نص سنتيمتر.</span></div>';
-    show($('nextActions'), false); show($('doneActions'), true); finish();
-    return;
+async function finishCard() {
+  S.sheet = composeSheet(S.front, S.back);
+  showPreview($('donePreview'), S.sheet);
+  screen('scDone');
+  $('sendState').className = 'state';
+  $('sendState').textContent = 'بنبعت الصورة…';
+  const r = await sendToDrive();
+  if (r.sent) {
+    $('sendState').className = 'state ok';
+    $('sendState').textContent = '✓ الصورة اتبعتت لصاحب الطلب';
+  } else if (r.skipped) {
+    $('sendState').className = 'state';
+    $('sendState').textContent = 'الصورة جاهزة — نزّلها وابعتها لصاحب الطلب';
+  } else {
+    $('sendState').className = 'state bad';
+    $('sendState').textContent = 'الإرسال مكملش — ابعتها بالزرار اللي تحت';
   }
-  S.step = 'back';
-  title.textContent = 'تصوير البطاقة — الظهر';
-  $('s1').className = 'step done'; $('s1').textContent = '✓';
-  $('s2').className = 'step on';
-  resetStep();
-  setHint('دلوقتي اقلب البطاقة وصوّر الظهر بنفس الطريقة.');
-};
+}
 
 function toBlob(c) { return new Promise(function (r) { c.toBlob(r, 'image/png'); }); }
 function b64(c) { return c.toDataURL('image/png').split(',')[1]; }
@@ -794,12 +800,7 @@ function fileName() {
 
 async function sendToDrive() {
   if (!UPLOAD_ENDPOINT) return { skipped: true };
-  const payload = {
-    ts: new Date().toISOString(),
-    name: ($('nameIn').value || '').trim(),
-    file: fileName(),
-    image: b64(S.sheet)
-  };
+  const payload = { ts: new Date().toISOString(), name: ($('nameIn').value || '').trim(), file: fileName(), image: b64(S.sheet) };
   try {
     await fetch(UPLOAD_ENDPOINT, {
       method: 'POST', mode: 'no-cors', redirect: 'follow',
@@ -810,38 +811,23 @@ async function sendToDrive() {
   } catch (e) { return { sent: false }; }
 }
 
-async function finish() {
-  if (!UPLOAD_ENDPOINT) { setHint('الصورة جاهزة — نزّلها أو ابعتها بالزرار اللي تحت.'); return; }
-  setHint('بيبعت الصورة…');
-  const r = await sendToDrive();
-  if (r.sent) setHint('الصورة اتبعتت. لو حابب تضمن إنها وصلت، ابعتِها بنفسك كمان من الزرار.');
-  else setHint('الإرسال ما كملش — ابعتها بنفسك من الزرار اللي تحت.');
-}
-
 $('btnShare').onclick = async function () {
   const blob = await toBlob(S.sheet);
   const files = [new File([blob], fileName(), { type: 'image/png' })];
   if (navigator.canShare && navigator.canShare({ files: files })) {
     try { await navigator.share({ files: files, title: 'بطاقة' }); return; } catch (e) { }
   }
-  files.forEach(dl);
-};
-function dl(f) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(f); a.download = f.name;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
-}
-$('btnDownload').onclick = async function () {
-  dl(new File([await toBlob(S.sheet)], fileName(), { type: 'image/png' }));
+  files.forEach(function (f) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(f); a.download = f.name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+  });
 };
 
-window.__cardTool = { analyze: analyze, warpCard: warpCard, composeSheet: composeSheet, LIM: LIM, MSG: MSG, S: S, sendToDrive: sendToDrive };
+window.__cardTool = { analyze: analyze, warpCard: warpCard, composeSheet: composeSheet, LIM: LIM, MSG: MSG, S: S, sendToDrive: sendToDrive, screen: screen, openCapture: openCapture };
 
 layoutGuide();
-startCam();
-
-/*__UI__*/
 </script>
 </body>
 </html>
