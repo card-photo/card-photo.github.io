@@ -402,6 +402,10 @@ const ID = {
   photoMinW: 0.12,          /* and is at least this wide... */
   photoSpanW: 0.85,         /* a block this wide... */
   photoSpanH: 0.85,         /* ...and this tall is the whole crop going dark, not a photo */
+  photoPortraitMin: 1.20,   /* the front's photo is taller than it is wide... */
+  photoLeftMax: 0.50,       /* ...and sits on the left half of the card. The back step
+                               rejects only on this signature, so a real back never has
+                               to prove anything about its own ink, lines or shape. */
   photoMinH: 0.22,          /* ...and this tall, as a share of the card */
   edgeInset: 0.01           /* how close a corner may come to the photo edge before the
                                card counts as cut off by the picture */
@@ -615,6 +619,8 @@ const MSG = {
   incomplete: 'البطاقة ناقصة. ضع البطاقة كاملة داخل الإطار وأعد التصوير.',
   notfront: 'هذه ليست الواجهة الأمامية. صوّر الوجه الأمامي.',
   notback: 'هذه ليست الواجهة الخلفية. اقلب البطاقة وصوّر الظهر.',
+  frontDone: 'تم تصوير الوجه الأمامي بنجاح',
+  toBack: 'تصوير الوجه الخلفي',
   shape: 'الصورة غير واضحة. ثبّت الهاتف وأعد التصوير.',
   none: 'الصورة غير واضحة. ثبّت الهاتف وأعد التصوير.'
 };
@@ -745,16 +751,22 @@ function contentMetrics(card) {
   const left = best.n ? best.x0 / GX : 0;
   const wholeCard = bw >= ID.photoSpanW && bh >= ID.photoSpanH;
   const hasPhoto = share >= ID.photoMinShare && bw >= ID.photoMinW && bh >= ID.photoMinH && !wholeCard;
+  /* the front's own signature: a portrait-shaped photo block sitting on the left of
+     the card. Only the back step uses it, to tell a real back from a photographed front. */
+  const portrait = bw > 0 ? bh / bw : 0;
+  const frontPhoto = hasPhoto && portrait >= ID.photoPortraitMin && left <= ID.photoLeftMax;
   const isCard = inkShare >= ID.inkMin && inkShare <= ID.inkMax && bands >= ID.bandsMin && edgeDensity >= ID.edgeMin;
   return {
-    isCard: isCard, hasPhoto: hasPhoto,
-    m: { ink: inkShare, bands: bands, edge: edgeDensity, photoShare: share, photoW: bw, photoH: bh, photoLeft: left }
+    isCard: isCard, hasPhoto: hasPhoto, frontPhoto: frontPhoto,
+    m: { ink: inkShare, bands: bands, edge: edgeDensity, photoShare: share, photoW: bw, photoH: bh, photoLeft: left, photoPortrait: portrait }
   };
 }
 
 /* the front carries the personal photo; the back has none */
 function sideProblem(cm, step) {
-  if (step === 'back') return cm.hasPhoto ? 'notback' : null;
+  /* the back step only rejects a photographed front: it never asks a real back to
+     match anything */
+  if (step === 'back') return cm.frontPhoto ? 'notback' : null;
   return cm.hasPhoto ? null : 'notfront';
 }
 
@@ -934,14 +946,17 @@ async function handleSource(canvas, guideRect) {
   if (rep.card) showPreview($('resPreview'), rep.card);
 
   if (rep.ok) {
-    /* no manual accept: he sees the result, then it moves on by itself */
     if (S.step === 'front') S.front = rep.card; else S.back = rep.card;
     box.className = 'card good';
-    box.innerHTML = '<p class="vtitle">✓ ' + label + ' واضح</p>';
     $('resActions').innerHTML = '';
-    setTimeout(function () {
-      if (S.step === 'front') openCapture('back'); else finishCard();
-    }, RESULT_DWELL);
+    if (S.step === 'front') {
+      /* he asked to see that he has moved on: the front success waits for a tap */
+      box.innerHTML = '<p class="vtitle">✓ ' + MSG.frontDone + '</p>';
+      addBtn('', MSG.toBack, function () { openCapture('back'); });
+      return;
+    }
+    box.innerHTML = '<p class="vtitle">✓ ' + label + ' واضح</p>';
+    setTimeout(function () { finishCard(); }, RESULT_DWELL);
     return;
   }
   box.className = 'card bad';
