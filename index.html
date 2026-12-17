@@ -389,6 +389,8 @@ const LIM = {
   maxGlareBlob: 0.080,      /* the largest glare block that may sit on the data area */
   maxGlareBlown: 0.035,     /* a smaller block is only fatal if it is blown out... */
   glareBlownLevel: 250,     /* ...meaning it reached this level, where no print survives */
+  glareSideShare: 0.05,     /* glare this widespread anywhere on the card can make the side
+                               undecidable, and then the glare is the real problem */
   minContrast: 70
 };
 
@@ -604,10 +606,27 @@ function cardMetrics(cardCanvas) {
   const iy0 = Math.floor(gh * LIM.glareInset), iy1 = Math.ceil(gh * (1 - LIM.glareInset));
   const topBand = Math.round(gh * LIM.glareTopBand);
   const cMeanCell = new Float32Array(gw * gh);
+  let glareAllPix = 0;
   for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
     /* only the card's data area is measured: the edge, the rounded corners and the top
        band (laminate, hologram, emblem) are supposed to catch the light */
-    if (x < ix0 || x >= ix1 || y < iy0 || y >= iy1 || y < topBand) continue;
+    if (x < ix0 || x >= ix1 || y < iy0 || y >= iy1 || y < topBand) {
+      /* still measured, only to explain a side that cannot be decided */
+      let a1 = 0, a2 = 0, an = 0;
+      for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) {
+        const p0 = ((y * 4 + j) * W + (x * 4 + i)) * 4;
+        const rr = d[p0], gg2 = d[p0 + 1], bb2 = d[p0 + 2];
+        const mx2 = Math.max(rr, gg2, bb2), mn2 = Math.min(rr, gg2, bb2);
+        const l2 = 0.299 * rr + 0.587 * gg2 + 0.114 * bb2;
+        const sat2 = mx2 === 0 ? 0 : (mx2 - mn2) / mx2;
+        if (sat2 < 0.30) { a1 += l2; a2 += l2 * l2; an++; }
+      }
+      if (an) {
+        const mu2 = a1 / an, sd2 = Math.sqrt(Math.max(0, a2 / an - mu2 * mu2));
+        if (mu2 >= paper + LIM.glarePaperDelta && mu2 >= LIM.glareCellMin && sd2 < 3.0) glareAllPix++;
+      }
+      continue;
+    }
     counted[y * gw + x] = 1;
     let s1 = 0, s2 = 0, n = 0;
     for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) {
@@ -643,6 +662,7 @@ function cardMetrics(cardCanvas) {
     mean: mean, paper: paper, p05: p05, p95: p95,
     clipHigh: cHi / g.length, clipLow: cLo / g.length,
     lapVar: lapVar, glare: countedPix ? glarePix / countedPix : 0, glareBlob: bigBlob, glareTop: blobTop,
+    glareWhole: (glarePix + glareAllPix) / bm.length,
     contrast: sp60 - sp1
   };
 }
@@ -808,6 +828,18 @@ function contentMetrics(card) {
   for (let i = 0; i < darkMask.length; i++) {
     darkMask[i] = (cMean[i] <= paper - ID.cellDarkDelta && cStd[i] >= ID.cellTextureMin) ? 1 : 0;
   }
+  /* close one-cell gaps: a glare streak, a crease or a printed line crossing the
+     portrait must not cut the block in two */
+  for (let pass = 0; pass < 2; pass++) {
+    const grown = darkMask.slice();
+    for (let y = 1; y < GY - 1; y++) for (let x = 1; x < GX - 1; x++) {
+      const i = y * GX + x;
+      if (darkMask[i]) continue;
+      const nb = darkMask[i - 1] + darkMask[i + 1] + darkMask[i - GX] + darkMask[i + GX];
+      if (nb >= 3) grown[i] = 1;
+    }
+    darkMask.set(grown);
+  }
   const block = largestBlock(darkMask);
   const portrait = block.share >= ID.photoMinShare && block.w >= ID.photoMinW && block.w <= ID.photoMaxW
     && block.h >= ID.photoMinH && block.tone >= ID.photoToneRange
@@ -892,7 +924,12 @@ function analyze(srcCanvas, guide, step) {
     || mm.glare > LIM.maxGlare;
   if (glareBad) return { ok: false, fails: ['glare'], m: m, card: card };
   const side = sideProblem(cm, step);
-  if (side) return { ok: false, fails: [side], m: m, card: card };
+  if (side) {
+    /* if glare is lying across the card, the side may be undecidable rather than
+       wrong: ask for a different angle instead of telling him it is the wrong side */
+    if (mm.glareWhole > LIM.glareSideShare) return { ok: false, fails: ['glare'], m: m, card: card };
+    return { ok: false, fails: [side], m: m, card: card };
+  }
   /* quality: a normal photo passes, a genuinely unusable one is sent back */
   if (mm.lapVar < LIM.minLap) fails.push('blur');
   if ((mm.clipHigh > LIM.maxClipHigh && mm.contrast < 90) || (mm.mean > 248 && mm.p05 > 235)) fails.push('bright');
