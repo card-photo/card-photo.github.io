@@ -394,19 +394,19 @@ const ID = {
   bandsMin: 4,              /* a real card carries several rows of print */
   edgeThr: 42,              /* gradient magnitude that counts as an edge */
   edgeMin: 0.010,           /* printed content gives at least this much edge density */
-  photoMeanMin: 40,         /* the personal photo is a darker block than the printed paper... */
-  photoMeanMax: 190,        /* ...and a photo cell sits below this, where text lines sit above it */
-  photoInkMin: 0.02,        /* a photo cell may be light or dark, so almost no ink floor */
-  photoInkMax: 1.00,        /* a solid dark cell is still photo, not paper */
+  /* one side detector for both steps: a photo-like region is a block of cells that sit
+     darker than the card's own paper and carry texture and tone of their own. A flat
+     dark panel is not a photo, and a real portrait is square or portrait, anywhere on
+     the card, so nothing here depends on where the photo sits or how narrow it is. */
+  paperPct: 0.90,           /* the card's paper tone: the 90th percentile cell brightness */
+  cellDarkDelta: 12,        /* a photo cell sits at least this much darker than the paper... */
+  cellTextureMin: 8,        /* ...and has texture inside it (luma spread within the cell) */
+  photoToneRange: 20,       /* the block as a whole must span this much tone: a face, not a slab */
   photoMinShare: 0.055,     /* a photo covers at least this much of the card */
-  photoMinW: 0.12,          /* and is at least this wide... */
+  photoMinW: 0.10,          /* and is at least this wide... */
+  photoMinH: 0.18,          /* ...and this tall, as a share of the card */
   photoSpanW: 0.85,         /* a block this wide... */
   photoSpanH: 0.85,         /* ...and this tall is the whole crop going dark, not a photo */
-  photoPortraitMin: 1.20,   /* the front's photo is taller than it is wide... */
-  photoLeftMax: 0.50,       /* ...and sits on the left half of the card. The back step
-                               rejects only on this signature, so a real back never has
-                               to prove anything about its own ink, lines or shape. */
-  photoMinH: 0.22,          /* ...and this tall, as a share of the card */
   edgeInset: 0.01           /* how close a corner may come to the photo edge before the
                                card counts as cut off by the picture */
 };
@@ -710,30 +710,41 @@ function contentMetrics(card) {
   let ed = 0;
   for (let i = 0; i < N; i++) if (mag[i] > ID.edgeThr) ed++;
   const edgeDensity = ed / N;
-  /* the personal photo: the largest connected block of busy mid-tone cells */
+  /* the personal photo: the largest connected block of photo-like cells */
   const GX = 32, GY = 20;
-  const busy = new Uint8Array(GX * GY);
+  const cMean = new Float32Array(GX * GY), cStd = new Float32Array(GX * GY);
   for (let gy = 0; gy < GY; gy++) for (let gx = 0; gx < GX; gx++) {
     const x0 = Math.floor(gx * W / GX), x1 = Math.floor((gx + 1) * W / GX);
     const y0 = Math.floor(gy * H / GY), y1 = Math.floor((gy + 1) * H / GY);
-    let sum = 0, n = 0, ic = 0;
+    let sum = 0, sum2 = 0, n = 0;
     for (let y = y0; y < y1; y++) {
       const o = y * W;
-      for (let x = x0; x < x1; x++) { const i = o + x; sum += g[i]; n++; ic += inkMask[i]; }
+      for (let x = x0; x < x1; x++) { const v = g[o + x]; sum += v; sum2 += v * v; n++; }
     }
     if (!n) continue;
-    const mean = sum / n, inf = ic / n;
-    busy[gy * GX + gx] = (mean >= ID.photoMeanMin && mean <= ID.photoMeanMax && inf >= ID.photoInkMin && inf <= ID.photoInkMax) ? 1 : 0;
+    const mean = sum / n;
+    cMean[gy * GX + gx] = mean;
+    cStd[gy * GX + gx] = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+  }
+  /* the card's paper tone comes from the crop itself: the brightest cells, so a shadow
+     or a dark panel somewhere on the card does not move it */
+  const sortedMeans = Array.prototype.slice.call(cMean).sort(function (a, b) { return a - b; });
+  const paper = sortedMeans[Math.min(sortedMeans.length - 1, Math.floor(sortedMeans.length * ID.paperPct))];
+  const busy = new Uint8Array(GX * GY);
+  for (let i = 0; i < busy.length; i++) {
+    busy[i] = (cMean[i] <= paper - ID.cellDarkDelta && cStd[i] >= ID.cellTextureMin) ? 1 : 0;
   }
   const seen = new Uint8Array(GX * GY);
-  let best = { n: 0, x0: 0, y0: 0, x1: 0, y1: 0 };
+  let best = { n: 0, x0: 0, y0: 0, x1: 0, y1: 0, tMin: 0, tMax: 0 };
   for (let i = 0; i < busy.length; i++) {
     if (!busy[i] || seen[i]) continue;
     const stack = [i]; seen[i] = 1;
-    let n = 0, bx0 = GX, by0 = GY, bx1 = -1, by1 = -1;
+    let n = 0, bx0 = GX, by0 = GY, bx1 = -1, by1 = -1, tMin = 255, tMax = 0;
     while (stack.length) {
       const k = stack.pop(), ax = k % GX, ay = (k - ax) / GX;
       n++;
+      if (cMean[k] < tMin) tMin = cMean[k];
+      if (cMean[k] > tMax) tMax = cMean[k];
       if (ax < bx0) bx0 = ax; if (ax > bx1) bx1 = ax;
       if (ay < by0) by0 = ay; if (ay > by1) by1 = ay;
       for (let t = 0; t < 4; t++) {
@@ -743,31 +754,32 @@ function contentMetrics(card) {
         if (busy[j] && !seen[j]) { seen[j] = 1; stack.push(j); }
       }
     }
-    if (n > best.n) best = { n: n, x0: bx0, y0: by0, x1: bx1, y1: by1 };
+    if (n > best.n) best = { n: n, x0: bx0, y0: by0, x1: bx1, y1: by1, tMin: tMin, tMax: tMax };
   }
   const share = best.n / (GX * GY);
   const bw = best.n ? (best.x1 - best.x0 + 1) / GX : 0;
   const bh = best.n ? (best.y1 - best.y0 + 1) / GY : 0;
   const left = best.n ? best.x0 / GX : 0;
   const wholeCard = bw >= ID.photoSpanW && bh >= ID.photoSpanH;
-  const hasPhoto = share >= ID.photoMinShare && bw >= ID.photoMinW && bh >= ID.photoMinH && !wholeCard;
-  /* the front's own signature: a portrait-shaped photo block sitting on the left of
-     the card. Only the back step uses it, to tell a real back from a photographed front. */
-  const portrait = bw > 0 ? bh / bw : 0;
-  const frontPhoto = hasPhoto && portrait >= ID.photoPortraitMin && left <= ID.photoLeftMax;
+  const toneRange = best.n ? best.tMax - best.tMin : 0;
+  const hasPhoto = share >= ID.photoMinShare && bw >= ID.photoMinW && bh >= ID.photoMinH
+    && toneRange >= ID.photoToneRange && !wholeCard;
+  /* the same image always gets the same side: a photo-like region means the front */
+  const side = hasPhoto ? 'front' : 'back';
   const isCard = inkShare >= ID.inkMin && inkShare <= ID.inkMax && bands >= ID.bandsMin && edgeDensity >= ID.edgeMin;
   return {
-    isCard: isCard, hasPhoto: hasPhoto, frontPhoto: frontPhoto,
-    m: { ink: inkShare, bands: bands, edge: edgeDensity, photoShare: share, photoW: bw, photoH: bh, photoLeft: left, photoPortrait: portrait }
+    isCard: isCard, hasPhoto: hasPhoto, side: side,
+    m: { ink: inkShare, bands: bands, edge: edgeDensity, photoShare: share, photoW: bw, photoH: bh,
+         photoLeft: left, photoTone: toneRange, paper: paper }
   };
 }
 
 /* the front carries the personal photo; the back has none */
 function sideProblem(cm, step) {
-  /* the back step only rejects a photographed front: it never asks a real back to
-     match anything */
-  if (step === 'back') return cm.frontPhoto ? 'notback' : null;
-  return cm.hasPhoto ? null : 'notfront';
+  /* one detector, read the same way on both steps: the same picture always gets the
+     same side, and only the expectation of the current step differs */
+  if (step === 'back') return cm.side === 'front' ? 'notback' : null;
+  return cm.side === 'back' ? 'notfront' : null;
 }
 
 function analyze(srcCanvas, guide, step) {
