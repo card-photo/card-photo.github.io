@@ -114,7 +114,6 @@
     <p id="hint">ضع البطاقة داخل الإطار</p>
     <div class="bottom">
       <button id="btnShoot">تصوير</button>
-      <button class="ghost" id="btnUpload">رفع صورة من الجهاز</button>
     </div>
   </section>
 
@@ -138,7 +137,6 @@
     </div>
   </section>
 
-  <input type="file" id="fileIn" accept="image/*" class="hidden">
 </div>
 <script>
 /* ===== core: detection + homography + quality ===== */
@@ -655,7 +653,7 @@ const UPLOAD_ENDPOINT = "https://script.google.com/macros/s/AKfycbwPQfeVgbjij5GL
 
 const $ = function (id) { return document.getElementById(id); };
 const cam = $('cam'), still = $('still'), stage = $('stage'), guide = $('guide'),
-  hint = $('hint'), fileIn = $('fileIn'), capTitle = $('capTitle');
+  hint = $('hint'), capTitle = $('capTitle');
 const S = { step: 'front', front: null, back: null, sheet: null, stream: null, busy: false, camReady: false, liveQuad: null, liveConf: false };
 
 function screen(id) {
@@ -788,7 +786,7 @@ function guideInImage(iw, ih) {
 async function startCam() {
   if (S.stream) return;
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    setHint('تعذّر فتح الكاميرا. استخدم «رفع صورة من الجهاز».');
+    setHint('تعذّر فتح الكاميرا. افتح الصفحة في متصفح آخر.');
     $('btnShoot').disabled = true; return;
   }
   try {
@@ -803,7 +801,7 @@ async function startCam() {
     setHint(lastHint);
   } catch (e) {
     S.camReady = false;
-    setHint('تعذّر فتح الكاميرا. استخدم «رفع صورة من الجهاز».');
+    setHint('تعذّر فتح الكاميرا. افتح الصفحة في متصفح آخر.');
     $('btnShoot').disabled = true;
   }
 }
@@ -896,24 +894,8 @@ $('btnBack').onclick = function () {
   if (S.step === 'back' && S.front) screen('scResult'); else screen('scIntro');
 };
 $('btnShoot').onclick = function () {
-  if (!S.camReady) { fileIn.click(); return; }
+  if (!S.camReady) { setHint('تعذّر فتح الكاميرا. افتح الصفحة في متصفح آخر.'); return; }
   handleSource(grabFrame());
-};
-$('btnUpload').onclick = function () { fileIn.click(); };
-fileIn.onchange = function () {
-  const f = fileIn.files && fileIn.files[0]; if (!f) return;
-  const img = new Image();
-  img.onload = function () {
-    const long = Math.max(img.naturalWidth, img.naturalHeight);
-    const k = Math.min(1, 3200 / long);
-    const c = mkCanvas(img.naturalWidth * k, img.naturalHeight * k);
-    cx(c).drawImage(img, 0, 0, c.width, c.height);
-    handleSource(c);
-    URL.revokeObjectURL(img.src);
-  };
-  img.onerror = function () { setHint('تعذّر قراءة الصورة. جرّب صورة أخرى (JPG أو PNG).'); };
-  img.src = URL.createObjectURL(f);
-  fileIn.value = '';
 };
 
 async function finishCard() {
