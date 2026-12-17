@@ -732,7 +732,7 @@ function confOf(d) {
   const minSup = Math.min.apply(null, d.support);
   const arErr = Math.abs(d.ar - CARD_AR) / CARD_AR;
   const af = d.area / (d.w * d.h);
-  return minSup >= 0.45 && arErr <= 0.18 && af >= 0.10;
+  return minSup >= 0.45 && arErr <= 0.18 && af >= 0.02;
 }
 
 function detectOnce() {
