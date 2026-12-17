@@ -366,7 +366,7 @@ const LIM = {
   guideIou: 0.10,           /* kept for diagnostics only */
   resTol: 0.45,             /* only reject when the card is really too small in the photo */
   minLap: 45,               /* Laplacian variance: reject only genuinely soft images */
-  maxClipHigh: 0.18,        /* blown-out pixels */
+  maxClipHigh: 0.35,        /* blown-out pixels (only fails together with lost contrast) */
   maxClipLow: 0.28,
   minMean: 42, maxMean: 236,
   maxGlare: 0.06,           /* bright, colourless, flat area = reflection */
@@ -633,7 +633,8 @@ function analyze(srcCanvas, guide) {
   for (const k in mm) m[k] = mm[k];
   /* quality: reject only when the result would genuinely be unusable */
   if (mm.lapVar < LIM.minLap) fails.push('blur');
-  if (mm.clipHigh > LIM.maxClipHigh || (mm.mean > 250 && mm.p05 > 235)) fails.push('bright');
+  /* blown out only matters when it also destroys the data (no ink/paper contrast left) */
+  if ((mm.clipHigh > LIM.maxClipHigh && mm.contrast < 90) || (mm.mean > 248 && mm.p05 > 235)) fails.push('bright');
   if (mm.mean < LIM.minMean || mm.clipLow > LIM.maxClipLow) fails.push('dark');
   if (mm.glareBlob > LIM.maxGlare) fails.push('glare');
   if (mm.contrast < LIM.minContrast) fails.push('contrast');
