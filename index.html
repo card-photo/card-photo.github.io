@@ -44,8 +44,8 @@
     background:#DCE8F6;border:1px solid var(--line)}
   #cam,#still{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
   #still{display:none}
-  #guide{position:absolute;pointer-events:none;border:2px dashed var(--acc);border-radius:12px;
-    box-shadow:0 0 0 9999px rgba(241,246,252,.62)}
+  #ovl{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
+  #guide{display:none}
   #guide .cn{position:absolute;width:26px;height:26px;border:3px solid var(--acc);border-radius:6px}
   #guide .cn.tl{top:-3px;right:-3px;border-left:0;border-bottom:0}
   #guide .cn.tr{top:-3px;left:-3px;border-right:0;border-bottom:0}
@@ -59,6 +59,8 @@
     box-shadow:0 2px 10px rgba(31,111,208,.07)}
   .card.good{border-color:#BFE3CE;background:var(--okbg)}
   .card.bad{border-color:#F0C4BE;background:var(--badbg)}
+  .card.warn{border-color:#EFD9A8;background:#FDF6E7}
+  .card.warn .vtitle{color:#8A5B00}
   .vtitle{font-size:19px;font-weight:800;margin:0 0 8px;display:flex;align-items:center;gap:8px}
   .card.good .vtitle{color:var(--ok)}
   .card.bad .vtitle{color:var(--bad)}
@@ -84,7 +86,7 @@
     <h1>تصوير البطاقة</h1>
     <p class="lead">صوّر الوش والظهر، والصورة توصل لصاحب الطلب أوتوماتيك.</p>
     <ul class="tips">
-      <li><span class="n">١</span><span>خلي البطاقة كلها جوه الإطار، والحواف الأربعة باينة.</span></li>
+      <li><span class="n">١</span><span>حط البطاقة على سطح غامق (أسود مثلاً). الإطار بيترسم لوحده حوالين البطاقة، ولما يبقى أخضر اضغط تصوير.</span></li>
       <li><span class="n">٢</span><span>إضاءة كويسة من غير لمعة على البيانات.</span></li>
       <li><span class="n">٣</span><span>لو الصورة مش واضحة، هنقولك السبب وتعيد.</span></li>
     </ul>
@@ -104,10 +106,11 @@
     <div id="stage">
       <video id="cam" playsinline autoplay muted></video>
       <canvas id="still"></canvas>
+      <canvas id="ovl"></canvas>
       <div id="guide"><span id="guideLabel">حط البطاقة جوه الإطار</span>
         <i class="cn tl"></i><i class="cn tr"></i><i class="cn bl"></i><i class="cn br"></i></div>
     </div>
-    <p id="hint">حط البطاقة جوه الإطار، والموبايل فوقها بالظبط.</p>
+    <p id="hint">حرّك الموبايل لحد ما الإطار يترسم حوالين البطاقة.</p>
     <div class="bottom">
       <button id="btnShoot">تصوير</button>
       <button class="ghost" id="btnUpload">رفع صورة من الجهاز</button>
@@ -604,7 +607,7 @@ function fallbackQuad(srcCanvas, guide) {
   return rectToQuad({ x: x, y: y, w: w, h: h });
 }
 
-function analyze(srcCanvas, guide) {
+function analyze(srcCanvas, guide, liveQuad) {
   const fails = [], m = {};
   const det = findCard(srcCanvas);
   m.detected = !!(det && det.found);
@@ -617,6 +620,7 @@ function analyze(srcCanvas, guide) {
     /* trust the detected quad only when it is clearly the card; otherwise crop the guide */
     if (minSup >= LIM.trustSupport && arErr <= LIM.trustAspect && m.areaFrac >= LIM.trustArea) quad = det.quad;
   }
+  if (!quad && liveQuad && liveQuad.length === 4) { quad = liveQuad; m.live = true; }
   if (!quad) { quad = fallbackQuad(srcCanvas, guide); m.fallback = true; } else { m.fallback = false; }
   if (guide) {
     const gr = { x0: guide.x / srcCanvas.width, y0: guide.y / srcCanvas.height, x1: (guide.x + guide.w) / srcCanvas.width, y1: (guide.y + guide.h) / srcCanvas.height };
@@ -654,11 +658,12 @@ const UPLOAD_ENDPOINT = "https://script.google.com/macros/s/AKfycbwPQfeVgbjij5GL
 const $ = function (id) { return document.getElementById(id); };
 const cam = $('cam'), still = $('still'), stage = $('stage'), guide = $('guide'),
   hint = $('hint'), fileIn = $('fileIn'), capTitle = $('capTitle');
-const S = { step: 'front', front: null, back: null, sheet: null, stream: null, busy: false, camReady: false };
+const S = { step: 'front', front: null, back: null, sheet: null, stream: null, busy: false, camReady: false, liveQuad: null, liveConf: false };
 
 function screen(id) {
   const list = document.querySelectorAll('.screen');
   for (let i = 0; i < list.length; i++) list[i].classList.toggle('on', list[i].id === id);
+  if (id !== 'scCapture' && typeof stopDetect === 'function') stopDetect();
 }
 function setHint(t) { hint.textContent = t; }
 
@@ -671,7 +676,107 @@ function layoutGuide() {
   guide.style.left = ((r.width - gw) / 2) + 'px';
   guide.style.top = ((r.height - gh) / 2) + 'px';
 }
-window.addEventListener('resize', layoutGuide);
+window.addEventListener('resize', function () { layoutGuide(); sizeOverlay(); drawOverlay(); });
+
+/* ===== live card outline: detect on a small copy of the feed, draw the quad on top ===== */
+const ovl = $('ovl');
+let detTimer = null, detBusy = false, detCv = null, smoothQuad = null, lastHint = '';
+
+function sizeOverlay() {
+  const r = stage.getBoundingClientRect();
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  ovl.width = Math.max(1, Math.round(r.width * dpr));
+  ovl.height = Math.max(1, Math.round(r.height * dpr));
+  const c = ovl.getContext('2d');
+  if (c) c.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+/* the video is drawn with object-fit: cover, so map video pixels onto the stage box */
+function videoToStage() {
+  const r = stage.getBoundingClientRect();
+  const vw = cam.videoWidth || 0, vh = cam.videoHeight || 0;
+  if (!r.width || !r.height || !vw || !vh) return null;
+  const scale = Math.max(r.width / vw, r.height / vh);
+  return { scale: scale, ox: (r.width - vw * scale) / 2, oy: (r.height - vh * scale) / 2 };
+}
+
+function drawOverlay() {
+  const c = ovl.getContext('2d');
+  if (!c) return;
+  const r = stage.getBoundingClientRect();
+  c.clearRect(0, 0, r.width, r.height);
+  const q = S.liveQuad, m = videoToStage();
+  if (!q || q.length !== 4 || !m) return;
+  const pts = q.map(function (p) { return [m.ox + p[0] * m.scale, m.oy + p[1] * m.scale]; });
+  const ok = !!S.liveConf;
+  c.beginPath();
+  for (let i = 0; i < 4; i++) { const p = pts[i]; if (i) c.lineTo(p[0], p[1]); else c.moveTo(p[0], p[1]); }
+  c.closePath();
+  if (ok) { c.fillStyle = 'rgba(30,127,79,.12)'; c.fill(); }
+  c.lineWidth = ok ? 4 : 3;
+  c.strokeStyle = ok ? '#1E7F4F' : 'rgba(31,111,208,.85)';
+  c.setLineDash(ok ? [] : [10, 8]);
+  c.stroke();
+  c.setLineDash([]);
+  for (let i = 0; i < 4; i++) {
+    c.beginPath(); c.arc(pts[i][0], pts[i][1], ok ? 7 : 5, 0, Math.PI * 2);
+    c.fillStyle = ok ? '#1E7F4F' : '#1F6FD0'; c.fill();
+    c.lineWidth = 2; c.strokeStyle = '#fff'; c.stroke();
+  }
+}
+
+function hintOnce(t) { if (t !== lastHint) { lastHint = t; setHint(t); } }
+
+function confOf(d) {
+  if (!d || !d.found) return false;
+  const minSup = Math.min.apply(null, d.support);
+  const arErr = Math.abs(d.ar - CARD_AR) / CARD_AR;
+  const af = d.area / (d.w * d.h);
+  return minSup >= 0.45 && arErr <= 0.18 && af >= 0.10;
+}
+
+function detectOnce() {
+  if (detBusy || !S.camReady || !S.stream) return;
+  const vw = cam.videoWidth || 0, vh = cam.videoHeight || 0;
+  if (!vw || !vh) return;
+  detBusy = true;
+  try {
+    const k = Math.min(1, 320 / Math.max(vw, vh));           /* cheap: ~320px on the long side */
+    const w = Math.max(32, Math.round(vw * k)), h = Math.max(32, Math.round(vh * k));
+    if (!detCv) detCv = mkCanvas(w, h);
+    else if (detCv.width !== w || detCv.height !== h) { detCv.width = w; detCv.height = h; }
+    cx(detCv).drawImage(cam, 0, 0, w, h);
+    const d = findCard(detCv);
+    const back = vw / w;
+    if (d && d.found) {
+      const q = d.quad.map(function (p) { return [p[0] * back, p[1] * back]; });
+      const conf = confOf(d);
+      smoothQuad = (smoothQuad && conf && S.liveConf)
+        ? q.map(function (p, i) { return [smoothQuad[i][0] * 0.45 + p[0] * 0.55, smoothQuad[i][1] * 0.45 + p[1] * 0.55]; })
+        : q;
+      S.liveQuad = smoothQuad;
+      S.liveConf = conf;
+    } else { S.liveQuad = null; S.liveConf = false; smoothQuad = null; }
+  } catch (e) { S.liveQuad = null; S.liveConf = false; }
+  detBusy = false;
+  drawOverlay();
+  hintOnce(S.liveConf ? '✓ البطاقة اتحددت — اضغط تصوير' : 'حرّك الموبايل لحد ما الإطار يترسم حوالين البطاقة.');
+}
+
+function startDetect() {
+  sizeOverlay();
+  if (detTimer) return;
+  lastHint = '';
+  detectOnce();
+  detTimer = setInterval(detectOnce, 300);
+}
+
+function stopDetect() {
+  if (detTimer) { clearInterval(detTimer); detTimer = null; }
+  S.liveQuad = null; S.liveConf = false; smoothQuad = null;
+  const c = ovl.getContext('2d');
+  if (c) { const r = stage.getBoundingClientRect(); c.clearRect(0, 0, r.width, r.height); }
+}
 
 function guideInImage(iw, ih) {
   const r = stage.getBoundingClientRect();
@@ -696,7 +801,8 @@ async function startCam() {
     await cam.play();
     S.camReady = true;
     $('btnShoot').disabled = false;
-    setHint('حط البطاقة جوه الإطار، والموبايل فوقها بالظبط.');
+    lastHint = 'حرّك الموبايل لحد ما الإطار يترسم حوالين البطاقة.';
+    setHint(lastHint);
   } catch (e) {
     S.camReady = false;
     setHint('مش قادر أفتح الكاميرا (' + (e && e.name ? e.name : 'خطأ') + '). استخدم «رفع صورة من الجهاز».');
@@ -711,7 +817,8 @@ function openCapture(which) {
   $('d2').className = 'dot' + (which === 'back' ? ' on' : '');
   still.style.display = 'none'; cam.style.display = 'block'; guide.style.display = 'block';
   screen('scCapture');
-  requestAnimationFrame(layoutGuide);
+  requestAnimationFrame(function () { layoutGuide(); sizeOverlay(); });
+  startDetect();
   startCam();
 }
 
@@ -747,8 +854,9 @@ function addBtn(cls, text, fn) {
   return b;
 }
 
-async function handleSource(canvas, useGuide) {
+async function handleSource(canvas) {
   if (S.busy) return;
+  const liveQuad = (S.liveQuad && S.liveQuad.length === 4) ? S.liveQuad.slice() : null;
   S.busy = true;
   screen('scResult');
   const box = $('verdict');
@@ -758,27 +866,34 @@ async function handleSource(canvas, useGuide) {
   $('resActions').innerHTML = '';
   await new Promise(function (r) { setTimeout(r, 30); });
   let rep;
-  try {
-    rep = analyze(canvas, useGuide ? guideInImage(canvas.width, canvas.height) : null);
-  } catch (e) {
-    rep = { ok: false, fails: ['none'], m: {} };
-  }
+  try { rep = analyze(canvas, null, liveQuad); } catch (e) { rep = { ok: false, fails: ['none'], m: {} }; }
   S.busy = false;
   const label = S.step === 'front' ? 'الوجه الأمامي' : 'الوجه الخلفي';
   $('resActions').innerHTML = '';
-  if (rep.ok) {
+  if (rep.card) showPreview($('resPreview'), rep.card);
+
+  const accept = function () {
     if (S.step === 'front') S.front = rep.card; else S.back = rep.card;
-    showPreview($('resPreview'), rep.card);
     box.className = 'card good';
     box.innerHTML = '<p class="vtitle">✓ ' + label + ' اتقري كويس</p>';
     addBtn('', S.step === 'front' ? 'اقلب البطاقة' : 'البطاقة جاهزة', function () {
       if (S.step === 'front') openCapture('back'); else finishCard();
     });
-  } else {
-    box.className = 'card bad';
-    box.innerHTML = '<p class="vtitle">✕ الصورة محتاجة تتاخد تاني</p>' + reasons(rep);
-    addBtn('', 'حاول مرة أخرى', function () { openCapture(S.step); });
+    addBtn('ghost', 'صوّر تاني', function () { openCapture(S.step); });
+  };
+
+  if (rep.ok && !rep.m.fallback) { accept(); return; }
+  if (rep.ok && rep.m.fallback) {
+    box.className = 'card warn';
+    box.innerHTML = '<p class="vtitle">دي القصة اللي طلعت</p>' +
+      '<p class="why"><b>مش لاقي البطاقة أوتوماتيك</b><span>قصّيتها من نص الصورة. شوف القصة: لو البطاقة متقطوعة أو مش مظبوطة، صوّر تاني.</span></p>';
+    addBtn('', 'صوّر تاني', function () { openCapture(S.step); });
+    addBtn('ghost', 'استخدمها زي ما هي', accept);
+    return;
   }
+  box.className = 'card bad';
+  box.innerHTML = '<p class="vtitle">✕ الصورة محتاجة تتاخد تاني</p>' + reasons(rep);
+  addBtn('', 'حاول مرة أخرى', function () { openCapture(S.step); });
 }
 
 $('btnStart').onclick = function () { openCapture('front'); };
@@ -787,7 +902,7 @@ $('btnBack').onclick = function () {
 };
 $('btnShoot').onclick = function () {
   if (!S.camReady) { fileIn.click(); return; }
-  handleSource(grabFrame(), true);
+  handleSource(grabFrame());
 };
 $('btnUpload').onclick = function () { fileIn.click(); };
 fileIn.onchange = function () {
@@ -798,7 +913,7 @@ fileIn.onchange = function () {
     const k = Math.min(1, 3200 / long);
     const c = mkCanvas(img.naturalWidth * k, img.naturalHeight * k);
     cx(c).drawImage(img, 0, 0, c.width, c.height);
-    handleSource(c, false);
+    handleSource(c);
     URL.revokeObjectURL(img.src);
   };
   img.onerror = function () { setHint('مش قادر أقرأ الصورة دي. جرّب صورة تانية (JPG أو PNG).'); };
