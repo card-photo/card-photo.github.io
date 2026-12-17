@@ -637,7 +637,8 @@ function detectCard(srcCanvas, guide) {
   try { d = findCard(srcCanvas, false); } catch (e) { d = null; }
   if (!d || !d.found || !d.quad) { out.why = 'nocard'; return out; }
   const q = d.quad;
-  out.m.dSupport = d.support || 0;
+  const sup = d.support;
+  out.m.dSupport = (sup && sup.length) ? Math.min.apply(null, sup) : (sup || 0);
   out.m.dArea = quadAreaShare(q, sw, sh);
   out.m.dAspect = quadAspect(q);
   out.m.dIou = quadInGuide(q, guide, sw, sh);
