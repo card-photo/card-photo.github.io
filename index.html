@@ -381,8 +381,8 @@ const LIM = {
      edge and the two reflective corners (hologram, emblem), and a rejection needs a
      big connected block, not a few bright cells. */
   glareInset: 0.10,         /* ignore this much of each edge: rounded corners, bevel */
-  glareCornerW: 0.28,       /* the reflective corner boxes at the top of the card... */
-  glareCornerH: 0.26,       /* ...hologram on one side, emblem on the other */
+  glareTopBand: 0.30,       /* and the whole top band, where the laminate, the hologram and
+                               the emblem catch the light on a card held upright */
   glarePaperDelta: 15,      /* a glare cell sits this far above the paper tone... */
   glareCellMin: 215,        /* ...and this bright in absolute terms */
   maxGlare: 0.060,          /* backstop: share of the content area that may glare */
@@ -602,13 +602,12 @@ function cardMetrics(cardCanvas) {
   const gw = W >> 2, gh = H >> 2, bm = new Uint8Array(gw * gh), counted = new Uint8Array(gw * gh);
   const ix0 = Math.floor(gw * LIM.glareInset), ix1 = Math.ceil(gw * (1 - LIM.glareInset));
   const iy0 = Math.floor(gh * LIM.glareInset), iy1 = Math.ceil(gh * (1 - LIM.glareInset));
-  const cw = Math.round(gw * LIM.glareCornerW), chh = Math.round(gh * LIM.glareCornerH);
+  const topBand = Math.round(gh * LIM.glareTopBand);
   const cMeanCell = new Float32Array(gw * gh);
   for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
-    /* only the card's content area is measured: the edge and the two reflective
-       corners (hologram, emblem) are supposed to catch the light */
-    const inCorner = (y < iy0 + chh) && (x < ix0 + cw || x >= ix1 - cw);
-    if (x < ix0 || x >= ix1 || y < iy0 || y >= iy1 || inCorner) continue;
+    /* only the card's data area is measured: the edge, the rounded corners and the top
+       band (laminate, hologram, emblem) are supposed to catch the light */
+    if (x < ix0 || x >= ix1 || y < iy0 || y >= iy1 || y < topBand) continue;
     counted[y * gw + x] = 1;
     let s1 = 0, s2 = 0, n = 0;
     for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) {
@@ -884,19 +883,20 @@ function analyze(srcCanvas, guide, step) {
   const cm = contentMetrics(card);
   for (const k in cm.m) m[k] = cm.m[k];
   if (!cm.isCard) return { ok: false, fails: ['notcard'], m: m, card: card };
-  const side = sideProblem(cm, step);
-  if (side) return { ok: false, fails: [side], m: m, card: card };
   const mm = cardMetrics(card);
   for (const k in mm) m[k] = mm[k];
+  /* glare is checked before the side: a streak that wipes out the data area would
+     otherwise be reported as the wrong side of the card */
+  const glareBad = mm.glareBlob > LIM.maxGlareBlob
+    || (mm.glareBlob > LIM.maxGlareBlown && mm.glareTop >= LIM.glareBlownLevel)
+    || mm.glare > LIM.maxGlare;
+  if (glareBad) return { ok: false, fails: ['glare'], m: m, card: card };
+  const side = sideProblem(cm, step);
+  if (side) return { ok: false, fails: [side], m: m, card: card };
   /* quality: a normal photo passes, a genuinely unusable one is sent back */
   if (mm.lapVar < LIM.minLap) fails.push('blur');
   if ((mm.clipHigh > LIM.maxClipHigh && mm.contrast < 90) || (mm.mean > 248 && mm.p05 > 235)) fails.push('bright');
   if (mm.mean < LIM.minMean || mm.clipLow > LIM.maxClipLow) fails.push('dark');
-  /* glare only fails a photo when a big block sits on the data area, or a smaller one
-     is blown out to the point where nothing under it survives */
-  if (mm.glareBlob > LIM.maxGlareBlob) fails.push('glare');
-  else if (mm.glareBlob > LIM.maxGlareBlown && mm.glareTop >= LIM.glareBlownLevel) fails.push('glare');
-  if (mm.glare > LIM.maxGlare) fails.push('glare');
   if (mm.contrast < LIM.minContrast) fails.push('contrast');
   return { ok: fails.length === 0, fails: fails, m: m, card: card };
 }
