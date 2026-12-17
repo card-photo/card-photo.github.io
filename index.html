@@ -732,7 +732,7 @@ function confOf(d) {
 }
 
 function detectOnce() {
-  if (detBusy || !S.camReady || !S.stream) return;
+  if (detBusy || !S.camReady) return;
   const vw = cam.videoWidth || 0, vh = cam.videoHeight || 0;
   if (!vw || !vh) return;
   detBusy = true;
