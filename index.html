@@ -455,7 +455,7 @@ function collectCands(mask, w, h, minPix, mag, p90, out) {
   }
 }
 
-function findCard(src) {
+function findCard(src, fast) {
   const sw = src.width, sh = src.height;
   const sc = Math.min(1, 460 / Math.max(sw, sh));
   const w = Math.max(8, Math.round(sw * sc)), h = Math.max(8, Math.round(sh * sc));
@@ -467,7 +467,9 @@ function findCard(src) {
   const st = stats(mag), p90 = pct(mag, 0.90);
   const minPix = Math.round(w * h * 0.006);
   const cands = [];
-  const thrs = [Math.max(14, st.mean + 1.15 * st.sd), pct(mag, 0.90), pct(mag, 0.85), pct(mag, 0.78)];
+  const thrs = fast
+    ? [pct(mag, 0.90), pct(mag, 0.80)]
+    : [Math.max(14, st.mean + 1.15 * st.sd), pct(mag, 0.90), pct(mag, 0.85), pct(mag, 0.78)];
   for (const t of thrs) {
     const bin = new Uint8Array(w * h);
     for (let i = 0; i < bin.length; i++) bin[i] = mag[i] > t ? 1 : 0;
@@ -478,9 +480,11 @@ function findCard(src) {
   const bright = new Uint8Array(w * h);
   for (let i = 0; i < bright.length; i++) bright[i] = g[i] > tb ? 1 : 0;
   collectCands(dilate(bright, w, h, 1), w, h, minPix, mag, p90, cands);
-  const dark = new Uint8Array(w * h);
-  for (let i = 0; i < dark.length; i++) dark[i] = g[i] <= tb ? 1 : 0;
-  collectCands(dilate(dark, w, h, 1), w, h, minPix, mag, p90, cands);
+  if (!fast) {
+    const dark = new Uint8Array(w * h);
+    for (let i = 0; i < dark.length; i++) dark[i] = g[i] <= tb ? 1 : 0;
+    collectCands(dilate(dark, w, h, 1), w, h, minPix, mag, p90, cands);
+  }
 
   let best = null;
   for (const cd of cands) if (!best || cd.score > best.score) best = cd;
@@ -737,12 +741,12 @@ function detectOnce() {
   if (!vw || !vh) return;
   detBusy = true;
   try {
-    const k = Math.min(1, 320 / Math.max(vw, vh));           /* cheap: ~320px on the long side */
+    const k = Math.min(1, 460 / Math.max(vw, vh));           /* the detector's own working size, so no second downscale */
     const w = Math.max(32, Math.round(vw * k)), h = Math.max(32, Math.round(vh * k));
     if (!detCv) detCv = mkCanvas(w, h);
     else if (detCv.width !== w || detCv.height !== h) { detCv.width = w; detCv.height = h; }
     cx(detCv).drawImage(cam, 0, 0, w, h);
-    const d = findCard(detCv);
+    const d = findCard(detCv, true);
     const back = vw / w;
     if (d && d.found) {
       const q = d.quad.map(function (p) { return [p[0] * back, p[1] * back]; });
@@ -764,7 +768,7 @@ function startDetect() {
   if (detTimer) return;
   lastHint = '';
   detectOnce();
-  detTimer = setInterval(detectOnce, 300);
+  detTimer = setInterval(detectOnce, 400);
 }
 
 function stopDetect() {
