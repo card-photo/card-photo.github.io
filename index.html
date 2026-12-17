@@ -768,6 +768,16 @@ function analyze(srcCanvas, guide, step) {
   if (!det.used) {
     m.crop = 'none';
     const why = det.why;
+    if (why === 'nocard' && guide && guide.w > 8 && guide.h > 8) {
+      /* nothing found at all: if the frame still holds printed card content, the
+         card was cut off by the frame, so say incomplete rather than not a card */
+      const probe = warpCard(srcCanvas, rectToQuad(guide));
+      if (probe) {
+        const pc = contentMetrics(probe);
+        for (const k in pc.m) m[k] = pc.m[k];
+        if (pc.isCard) return { ok: false, fails: ['incomplete'], m: m };
+      }
+    }
     const cut = (why === 'edge' || why === 'clipped' || why === 'guide' || why === 'area');
     return { ok: false, fails: [cut ? 'incomplete' : 'notcard'], m: m };
   }
