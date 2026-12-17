@@ -826,6 +826,72 @@ function analyze(srcCanvas, guide, step) {
 
 /* ===== ui ===== */
 const UPLOAD_ENDPOINT = "https://script.google.com/macros/s/AKfycbwPQfeVgbjij5GLKDt3H6HxRcuFgcMP6maDVb01rhsT6RbV2IRi-NRY4U5D1z-kDW1k/exec";
+const VALIDATE_ENDPOINT = UPLOAD_ENDPOINT;
+
+/* ID Analyzer sits behind the Apps Script: the page sends the still, the script adds
+   the key and asks ID Analyzer whether this is a national ID card, which side it is
+   and whether it is complete. Until the script answers with a real verdict the local
+   geometry checks stand on their own, so the page never depends on the network. */
+let SRV_STATE = null, SRV_AT = 0;
+
+async function serverReady() {
+  const now = Date.now();
+  if (SRV_STATE === true) return true;
+  if (SRV_STATE === false && now - SRV_AT < 30000) return false;
+  SRV_AT = now;
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(function () { ctrl.abort(); }, 9000);
+    const r = await fetch(VALIDATE_ENDPOINT, {
+      method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'validate', probe: true }), signal: ctrl.signal
+    });
+    clearTimeout(t);
+    const j = await r.json();
+    SRV_STATE = !!(j && j.validated === true);
+  } catch (e) { SRV_STATE = false; }
+  return SRV_STATE === true;
+}
+
+function cardJpeg(c) {
+  const s = Math.min(1, 1400 / c.width);
+  const o = mkCanvas(Math.max(1, Math.round(c.width * s)), Math.max(1, Math.round(c.height * s)));
+  const g = cx(o);
+  g.fillStyle = '#fff'; g.fillRect(0, 0, o.width, o.height);
+  g.drawImage(c, 0, 0, o.width, o.height);
+  return o.toDataURL('image/jpeg', 0.86);
+}
+
+async function askAnalyzer(card, step) {
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(function () { ctrl.abort(); }, 20000);
+    const r = await fetch(VALIDATE_ENDPOINT, {
+      method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'validate', side: step, image: cardJpeg(card) }), signal: ctrl.signal
+    });
+    clearTimeout(t);
+    if (!r.ok) return null;
+    const j = await r.json();
+    return (j && j.validated === true) ? j : null;
+  } catch (e) { return null; }
+}
+
+const CONTENT_FAILS = { notcard: 1, incomplete: 1, notfront: 1, notback: 1 };
+
+/* the analyzer's answer replaces the page's guesses about card / side / completeness;
+   the page keeps only what the analyzer cannot know: whether it could crop a card and
+   whether the photo is clear enough to read */
+async function serverVerdict(rep, frame, step) {
+  if (!(await serverReady())) return rep;
+  const j = await askAnalyzer(rep.card || frame, step);
+  if (!j || j.reason === 'unavailable') return rep;
+  const m = Object.assign({}, rep.m || {}, { ida: j });
+  if (!j.ok) return { ok: false, fails: [j.reason || 'notcard'], m: m, card: rep.card };
+  if (!rep.card) return { ok: false, fails: ['incomplete'], m: m };
+  const keep = (rep.fails || []).filter(function (f) { return !CONTENT_FAILS[f]; });
+  return { ok: keep.length === 0, fails: keep, m: m, card: rep.card };
+}
 
 const $ = function (id) { return document.getElementById(id); };
 const cam = $('cam'), still = $('still'), stage = $('stage'), guide = $('guide'),
@@ -940,6 +1006,7 @@ async function handleSource(canvas, guideRect) {
   await paint();
   let rep;
   try { rep = analyze(canvas, guideRect || null, S.step); } catch (e) { rep = { ok: false, fails: ['none'], m: {} }; }
+  try { rep = await serverVerdict(rep, canvas, S.step); } catch (e) { }
   S.busy = false;
   const label = S.step === 'front' ? 'الوجه الأمامي' : 'الوجه الخلفي';
   $('resActions').innerHTML = '';
