@@ -405,8 +405,17 @@ const ID = {
   photoMinShare: 0.055,     /* a photo covers at least this much of the card */
   photoMinW: 0.10,          /* and is at least this wide... */
   photoMinH: 0.18,          /* ...and this tall, as a share of the card */
+  photoMaxW: 0.80,          /* a portrait never spans the card: a wider block is not a face */
   photoSpanW: 0.85,         /* a block this wide... */
   photoSpanH: 0.85,         /* ...and this tall is the whole crop going dark, not a photo */
+  /* the back's own signature: the dense 2D barcode block. Many fine edges packed into
+     cells that span most of the card width, which no line of print does. */
+  codeCellEdge: 0.10,       /* a barcode cell is this busy with edges... */
+  codeCellStd: 28,          /* ...and carries this much local contrast */
+  codeShare: 0.08,          /* the block covers at least this much of the card */
+  codeW: 0.45,              /* and spans at least this much of the card width... */
+  codeH: 0.20,              /* ...and this much of its height */
+  codeEdge: 0.12,           /* and averages this much edge density inside the block */
   edgeInset: 0.01           /* how close a corner may come to the photo edge before the
                                card counts as cut off by the picture */
 };
@@ -712,65 +721,86 @@ function contentMetrics(card) {
   const edgeDensity = ed / N;
   /* the personal photo: the largest connected block of photo-like cells */
   const GX = 32, GY = 20;
-  const cMean = new Float32Array(GX * GY), cStd = new Float32Array(GX * GY);
+  const cMean = new Float32Array(GX * GY), cStd = new Float32Array(GX * GY), cEdge = new Float32Array(GX * GY);
   for (let gy = 0; gy < GY; gy++) for (let gx = 0; gx < GX; gx++) {
     const x0 = Math.floor(gx * W / GX), x1 = Math.floor((gx + 1) * W / GX);
     const y0 = Math.floor(gy * H / GY), y1 = Math.floor((gy + 1) * H / GY);
-    let sum = 0, sum2 = 0, n = 0;
+    let sum = 0, sum2 = 0, e = 0, n = 0;
     for (let y = y0; y < y1; y++) {
       const o = y * W;
-      for (let x = x0; x < x1; x++) { const v = g[o + x]; sum += v; sum2 += v * v; n++; }
+      for (let x = x0; x < x1; x++) { const i = o + x, v = g[i]; sum += v; sum2 += v * v; if (mag[i] > ID.edgeThr) e++; n++; }
     }
     if (!n) continue;
-    const mean = sum / n;
-    cMean[gy * GX + gx] = mean;
-    cStd[gy * GX + gx] = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+    const mean = sum / n, k = gy * GX + gx;
+    cMean[k] = mean;
+    cStd[k] = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+    cEdge[k] = e / n;
   }
   /* the card's paper tone comes from the crop itself: the brightest cells, so a shadow
      or a dark panel somewhere on the card does not move it */
   const sortedMeans = Array.prototype.slice.call(cMean).sort(function (a, b) { return a - b; });
   const paper = sortedMeans[Math.min(sortedMeans.length - 1, Math.floor(sortedMeans.length * ID.paperPct))];
-  const busy = new Uint8Array(GX * GY);
-  for (let i = 0; i < busy.length; i++) {
-    busy[i] = (cMean[i] <= paper - ID.cellDarkDelta && cStd[i] >= ID.cellTextureMin) ? 1 : 0;
-  }
-  const seen = new Uint8Array(GX * GY);
-  let best = { n: 0, x0: 0, y0: 0, x1: 0, y1: 0, tMin: 0, tMax: 0 };
-  for (let i = 0; i < busy.length; i++) {
-    if (!busy[i] || seen[i]) continue;
-    const stack = [i]; seen[i] = 1;
-    let n = 0, bx0 = GX, by0 = GY, bx1 = -1, by1 = -1, tMin = 255, tMax = 0;
-    while (stack.length) {
-      const k = stack.pop(), ax = k % GX, ay = (k - ax) / GX;
-      n++;
-      if (cMean[k] < tMin) tMin = cMean[k];
-      if (cMean[k] > tMax) tMax = cMean[k];
-      if (ax < bx0) bx0 = ax; if (ax > bx1) bx1 = ax;
-      if (ay < by0) by0 = ay; if (ay > by1) by1 = ay;
-      for (let t = 0; t < 4; t++) {
-        const nx = ax + (t === 0 ? -1 : t === 1 ? 1 : 0), ny = ay + (t === 2 ? -1 : t === 3 ? 1 : 0);
-        if (nx < 0 || ny < 0 || nx >= GX || ny >= GY) continue;
-        const j = ny * GX + nx;
-        if (busy[j] && !seen[j]) { seen[j] = 1; stack.push(j); }
+  function largestBlock(mask) {
+    const seen = new Uint8Array(GX * GY);
+    let best = { n: 0, x0: 0, y0: 0, x1: 0, y1: 0, tMin: 0, tMax: 0, edge: 0 };
+    for (let i = 0; i < mask.length; i++) {
+      if (!mask[i] || seen[i]) continue;
+      const stack = [i]; seen[i] = 1;
+      let n = 0, bx0 = GX, by0 = GY, bx1 = -1, by1 = -1, tMin = 255, tMax = 0, eSum = 0;
+      while (stack.length) {
+        const k = stack.pop(), ax = k % GX, ay = (k - ax) / GX;
+        n++; eSum += cEdge[k];
+        if (cMean[k] < tMin) tMin = cMean[k];
+        if (cMean[k] > tMax) tMax = cMean[k];
+        if (ax < bx0) bx0 = ax; if (ax > bx1) bx1 = ax;
+        if (ay < by0) by0 = ay; if (ay > by1) by1 = ay;
+        for (let t = 0; t < 4; t++) {
+          const nx = ax + (t === 0 ? -1 : t === 1 ? 1 : 0), ny = ay + (t === 2 ? -1 : t === 3 ? 1 : 0);
+          if (nx < 0 || ny < 0 || nx >= GX || ny >= GY) continue;
+          const j = ny * GX + nx;
+          if (mask[j] && !seen[j]) { seen[j] = 1; stack.push(j); }
+        }
       }
+      if (n > best.n) best = { n: n, x0: bx0, y0: by0, x1: bx1, y1: by1, tMin: tMin, tMax: tMax, edge: eSum / n };
     }
-    if (n > best.n) best = { n: n, x0: bx0, y0: by0, x1: bx1, y1: by1, tMin: tMin, tMax: tMax };
+    return {
+      share: best.n / (GX * GY),
+      w: best.n ? (best.x1 - best.x0 + 1) / GX : 0,
+      h: best.n ? (best.y1 - best.y0 + 1) / GY : 0,
+      left: best.n ? best.x0 / GX : 0,
+      top: best.n ? best.y0 / GY : 0,
+      tone: best.n ? best.tMax - best.tMin : 0,
+      edge: best.edge
+    };
   }
-  const share = best.n / (GX * GY);
-  const bw = best.n ? (best.x1 - best.x0 + 1) / GX : 0;
-  const bh = best.n ? (best.y1 - best.y0 + 1) / GY : 0;
-  const left = best.n ? best.x0 / GX : 0;
-  const wholeCard = bw >= ID.photoSpanW && bh >= ID.photoSpanH;
-  const toneRange = best.n ? best.tMax - best.tMin : 0;
-  const hasPhoto = share >= ID.photoMinShare && bw >= ID.photoMinW && bh >= ID.photoMinH
-    && toneRange >= ID.photoToneRange && !wholeCard;
-  /* the same image always gets the same side: a photo-like region means the front */
-  const side = hasPhoto ? 'front' : 'back';
-  const isCard = inkShare >= ID.inkMin && inkShare <= ID.inkMax && bands >= ID.bandsMin && edgeDensity >= ID.edgeMin;
+  /* the front's signature: a portrait block, darker than the paper, with tone of its own */
+  const darkMask = new Uint8Array(GX * GY);
+  for (let i = 0; i < darkMask.length; i++) {
+    darkMask[i] = (cMean[i] <= paper - ID.cellDarkDelta && cStd[i] >= ID.cellTextureMin) ? 1 : 0;
+  }
+  const block = largestBlock(darkMask);
+  const portrait = block.share >= ID.photoMinShare && block.w >= ID.photoMinW && block.w <= ID.photoMaxW
+    && block.h >= ID.photoMinH && block.tone >= ID.photoToneRange
+    && !(block.w >= ID.photoSpanW && block.h >= ID.photoSpanH);
+  /* the back's signature: the dense 2D barcode block */
+  const codeMask = new Uint8Array(GX * GY);
+  for (let i = 0; i < codeMask.length; i++) {
+    codeMask[i] = (cEdge[i] >= ID.codeCellEdge && cStd[i] >= ID.codeCellStd) ? 1 : 0;
+  }
+  const code = largestBlock(codeMask);
+  const barcode = code.share >= ID.codeShare && code.w >= ID.codeW && code.h >= ID.codeH && code.edge >= ID.codeEdge;
+  /* one verdict per image, the same on both steps. The barcode wins: a back can carry a
+     dark panel that looks like a photo, but a front never carries a barcode block. */
+  const side = barcode ? 'back' : (portrait ? 'front' : 'back');
+  const hasPhoto = side === 'front';
+  const isCard = inkShare >= ID.inkMin && inkShare <= ID.inkMax && edgeDensity >= ID.edgeMin
+    && (bands >= ID.bandsMin || barcode);
   return {
-    isCard: isCard, hasPhoto: hasPhoto, side: side,
-    m: { ink: inkShare, bands: bands, edge: edgeDensity, photoShare: share, photoW: bw, photoH: bh,
-         photoLeft: left, photoTone: toneRange, paper: paper }
+    isCard: isCard, hasPhoto: hasPhoto, side: side, barcode: barcode,
+    m: { ink: inkShare, bands: bands, edge: edgeDensity,
+         photoShare: block.share, photoW: block.w, photoH: block.h, photoLeft: block.left, photoTone: block.tone,
+         codeShare: code.share, codeW: code.w, codeH: code.h, codeTop: code.top, codeEdge: code.edge,
+         paper: paper }
   };
 }
 
