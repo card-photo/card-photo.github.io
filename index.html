@@ -781,7 +781,9 @@ function analyze(srcCanvas, guide, step) {
         if (printed) return { ok: false, fails: ['incomplete'], m: m };
       }
     }
-    const cut = (why === 'edge' || why === 'clipped' || why === 'guide' || why === 'area');
+    /* a quad that was found but is not card shaped is almost always a card cut off by
+       the edge of the picture, so it gets the framing message, not "not a card" */
+    const cut = (why === 'edge' || why === 'clipped' || why === 'guide' || why === 'area' || why === 'aspect');
     return { ok: false, fails: [cut ? 'incomplete' : 'notcard'], m: m };
   }
   const q = det.quad;
