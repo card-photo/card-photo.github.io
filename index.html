@@ -397,7 +397,7 @@ const ID = {
   photoMinShare: 0.055,     /* a photo covers at least this much of the card */
   photoMinW: 0.12,          /* and is at least this wide... */
   photoMinH: 0.22,          /* ...and this tall, as a share of the card */
-  frameTol: 0.02            /* how far past the guide frame a corner may sit */
+  frameTol: 0.06            /* how far past the guide frame a corner may sit: a card filling the frame plus a little tilt */
 };
 
 function otsu(g) {
