@@ -357,16 +357,20 @@ function composeSheet(front, back) {
 
 /* ===== analysis: locate card, measure quality, decide ===== */
 const LIM = {
-  minEdgeSupport: 0.55,     /* fraction of each side that must sit on a real edge */
-  aspectTol: 0.16,
-  guideIou: 0.55,
-  resTol: 0.97,             /* source must already carry the full 300dpi size */
-  minLap: 95,               /* Laplacian variance on the warped card */
-  maxClipHigh: 0.06,        /* blown-out pixels */
-  maxClipLow: 0.10,
-  minMean: 62, maxMean: 218,
-  maxGlare: 0.012,          /* bright, colourless, flat area = reflection */
-  minContrast: 80
+  /* detection is a bonus, not a gate: the guide frame is only a visual aid */
+  trustSupport: 0.35,       /* use a detected quad only when its sides sit on real edges */
+  trustAspect: 0.30,
+  trustArea: 0.12,
+  minEdgeSupport: 0.18,     /* kept for diagnostics only */
+  aspectTol: 0.45,          /* kept for diagnostics only */
+  guideIou: 0.10,           /* kept for diagnostics only */
+  resTol: 0.45,             /* only reject when the card is really too small in the photo */
+  minLap: 45,               /* Laplacian variance: reject only genuinely soft images */
+  maxClipHigh: 0.18,        /* blown-out pixels */
+  maxClipLow: 0.28,
+  minMean: 42, maxMean: 236,
+  maxGlare: 0.06,           /* bright, colourless, flat area = reflection */
+  minContrast: 35
 };
 
 function otsu(g) {
@@ -569,32 +573,57 @@ const MSG = {
   contrast: { t: 'البيانات باهتة', f: 'التباين ضعيف — جرّب إضاءة أحسن أو خلفية أغمق، وتأكد إن الكاميرا نضيفة.' }
 };
 
+function rectToQuad(r) { return [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]]; }
+
+/* --- fallback: no confident card quad? crop the guide frame (or a centre crop) and carry on --- */
+function fallbackQuad(srcCanvas, guide) {
+  const sw = srcCanvas.width, sh = srcCanvas.height;
+  let r = null;
+  if (guide && guide.w > 8 && guide.h > 8) {
+    const ex = guide.w * 0.07, ey = guide.h * 0.07;
+    r = { x: guide.x - ex, y: guide.y - ey, w: guide.w + 2 * ex, h: guide.h + 2 * ey };
+  } else {
+    let w = sw * 0.94, h = w / CARD_AR;
+    if (h > sh * 0.94) { h = sh * 0.94; w = h * CARD_AR; }
+    r = { x: (sw - w) / 2, y: (sh - h) / 2, w: w, h: h };
+  }
+  const ccx = r.x + r.w / 2, ccy = r.y + r.h / 2;
+  let w = r.w, h = w / CARD_AR;
+  if (h > r.h) { h = r.h; w = h * CARD_AR; }
+  if (w > sw) { w = sw; h = w / CARD_AR; }
+  if (h > sh) { h = sh; w = h * CARD_AR; }
+  const x = Math.max(0, Math.min(sw - w, ccx - w / 2));
+  const y = Math.max(0, Math.min(sh - h, ccy - h / 2));
+  return rectToQuad({ x: x, y: y, w: w, h: h });
+}
+
 function analyze(srcCanvas, guide) {
   const fails = [], m = {};
   const det = findCard(srcCanvas);
-  if (!det.found) { fails.push('none'); return { ok: false, fails: fails, m: m, det: det }; }
-  m.ar = det.ar; m.support = det.support; m.areaFrac = det.area / (det.w * det.h);
+  m.detected = !!(det && det.found);
+  let quad = null;
+  if (det && det.found) {
+    m.ar = det.ar; m.support = det.support; m.areaFrac = det.area / (det.w * det.h);
+    const minSup = Math.min.apply(null, det.support);
+    const arErr = Math.abs(det.ar - CARD_AR) / CARD_AR;
+    m.minSupport = minSup; m.arErr = arErr;
+    /* trust the detected quad only when it is clearly the card; otherwise crop the guide */
+    if (minSup >= LIM.trustSupport && arErr <= LIM.trustAspect && m.areaFrac >= LIM.trustArea) quad = det.quad;
+  }
+  if (!quad) { quad = fallbackQuad(srcCanvas, guide); m.fallback = true; } else { m.fallback = false; }
   if (guide) {
     const gr = { x0: guide.x / srcCanvas.width, y0: guide.y / srcCanvas.height, x1: (guide.x + guide.w) / srcCanvas.width, y1: (guide.y + guide.h) / srcCanvas.height };
-    const qn = det.quad.map(function (p) { return [p[0] / srcCanvas.width, p[1] / srcCanvas.height]; });
+    const qn = quad.map(function (p) { return [p[0] / srcCanvas.width, p[1] / srcCanvas.height]; });
     m.iou = iouRectQuad(gr, qn);
-    const cxq = (qn[0][0] + qn[1][0] + qn[2][0] + qn[3][0]) / 4, cyq = (qn[0][1] + qn[1][1] + qn[2][1] + qn[3][1]) / 4;
-    const inside = cxq > gr.x0 && cxq < gr.x1 && cyq > gr.y0 && cyq < gr.y1;
-    const qArea = Math.abs(polyArea(qn)), gArea = (gr.x1 - gr.x0) * (gr.y1 - gr.y0);
-    m.cover = qArea / gArea;
-    if (m.iou < LIM.guideIou) fails.push("frame");
+    m.cover = Math.abs(polyArea(qn)) / ((gr.x1 - gr.x0) * (gr.y1 - gr.y0));
   }
-  const minSup = Math.min.apply(null, det.support);
-  if (minSup < LIM.minEdgeSupport) fails.push('edges');
-  if (Math.abs(det.ar - CARD_AR) / CARD_AR > LIM.aspectTol) fails.push('shape');
-  /* straightness: perspective error = how far corners drift from the fitted rectangle */
-  const q = det.quad;
+  /* the guide frame is a visual aid, not a gate: never reject for frame, edges, shape or tilt */
+  const q = quad;
   const wTop = dist(q[0], q[1]), wBot = dist(q[3], q[2]), hL = dist(q[0], q[3]), hR = dist(q[1], q[2]);
   m.wTop = wTop; m.wBot = wBot; m.hL = hL; m.hR = hR;
   const skewW = Math.abs(wTop - wBot) / Math.max(wTop, wBot);
   const skewH = Math.abs(hL - hR) / Math.max(hL, hR);
   m.skew = Math.max(skewW, skewH);
-  if (m.skew > 0.10) fails.push('tilt');
   const longE = Math.max(wTop, wBot, hL, hR), shortE = Math.min(wTop, wBot, hL, hR);
   m.srcW = longE; m.srcH = shortE;
   if (longE < CARD_W * LIM.resTol || shortE < CARD_H * LIM.resTol) fails.push('res');
@@ -602,8 +631,9 @@ function analyze(srcCanvas, guide) {
   if (!card) { fails.push('shape'); return { ok: false, fails: fails, m: m, det: det }; }
   const mm = cardMetrics(card);
   for (const k in mm) m[k] = mm[k];
+  /* quality: reject only when the result would genuinely be unusable */
   if (mm.lapVar < LIM.minLap) fails.push('blur');
-  if (mm.clipHigh > LIM.maxClipHigh || (mm.mean > 246 && mm.p05 > 215)) fails.push('bright');
+  if (mm.clipHigh > LIM.maxClipHigh || (mm.mean > 250 && mm.p05 > 235)) fails.push('bright');
   if (mm.mean < LIM.minMean || mm.clipLow > LIM.maxClipLow) fails.push('dark');
   if (mm.glareBlob > LIM.maxGlare) fails.push('glare');
   if (mm.contrast < LIM.minContrast) fails.push('contrast');
