@@ -390,12 +390,13 @@ const ID = {
   bandsMin: 4,              /* a real card carries several rows of print */
   edgeThr: 42,              /* gradient magnitude that counts as an edge */
   edgeMin: 0.010,           /* printed content gives at least this much edge density */
-  photoMeanMin: 40,         /* the personal photo is a mid-tone block... */
-  photoMeanMax: 175,        /* ...not blank paper and not a solid dark bar */
-  photoInkMin: 0.10,        /* and it carries detail, so some of it is dark */
-  photoInkMax: 0.90,
+  photoMeanMin: 40,         /* the personal photo is a darker block than the printed paper... */
+  photoMeanMax: 190,        /* ...and a photo cell sits below this, where text lines sit above it */
+  photoInkMin: 0.02,        /* a photo cell may be light or dark, so almost no ink floor */
+  photoInkMax: 1.00,        /* a solid dark cell is still photo, not paper */
   photoMinShare: 0.055,     /* a photo covers at least this much of the card */
   photoMinW: 0.12,          /* and is at least this wide... */
+  photoMaxW: 0.62,          /* ...but not the whole card, which is one dark blur, not a photo */
   photoMinH: 0.22,          /* ...and this tall, as a share of the card */
   frameTol: 0.06            /* how far past the guide frame a corner may sit: a card filling the frame plus a little tilt */
 };
@@ -744,7 +745,7 @@ function contentMetrics(card) {
   const bw = best.n ? (best.x1 - best.x0 + 1) / GX : 0;
   const bh = best.n ? (best.y1 - best.y0 + 1) / GY : 0;
   const left = best.n ? best.x0 / GX : 0;
-  const hasPhoto = share >= ID.photoMinShare && bw >= ID.photoMinW && bh >= ID.photoMinH;
+  const hasPhoto = share >= ID.photoMinShare && bw >= ID.photoMinW && bw <= ID.photoMaxW && bh >= ID.photoMinH;
   const isCard = inkShare >= ID.inkMin && inkShare <= ID.inkMax && bands >= ID.bandsMin && edgeDensity >= ID.edgeMin;
   return {
     isCard: isCard, hasPhoto: hasPhoto,
