@@ -84,17 +84,17 @@
 
   <section class="screen on" id="scIntro">
     <h1>تصوير البطاقة</h1>
-    <p class="lead">صوّر الوش والظهر، والصورة توصل لصاحب الطلب أوتوماتيك.</p>
+    <p class="lead">صوّر وجه البطاقة وظهرها. الصورة تصل إلى صاحب الطلب تلقائيًا.</p>
     <ul class="tips">
-      <li><span class="n">١</span><span>الإطار بيترسم لوحده حوالين البطاقة، ولما يبقى أخضر اضغط تصوير.</span></li>
-      <li><span class="n">٢</span><span>حط البطاقة على سطح بدرجة لونية داكنة، أسود مثلاً.</span></li>
-      <li><span class="n">٣</span><span>إضاءة كويسة من غير لمعة على البيانات.</span></li>
-      <li><span class="n">٤</span><span>لو الصورة مش واضحة، هنقولك السبب وتعيد.</span></li>
+      <li><span class="n">١</span><span>ضع البطاقة على سطح داكن اللون، أسود مثلًا.</span></li>
+      <li><span class="n">٢</span><span>ضع البطاقة كاملة داخل الإطار، والحواف الأربعة ظاهرة.</span></li>
+      <li><span class="n">٣</span><span>إضاءة جيدة، ومن دون انعكاس على البيانات.</span></li>
+      <li><span class="n">٤</span><span>إن لم تكن الصورة واضحة، نوضّح السبب وتعيد التصوير.</span></li>
     </ul>
     <input id="nameIn" class="name" type="text" placeholder="اسم صاحب البطاقة (اختياري)" autocomplete="off">
     <div class="bottom">
       <button id="btnStart">تصوير البطاقة</button>
-      <p class="note">الصفحة دي بتاخد صور البطاقة بس وتبعتها لصاحب اللينك. مفيش حسابات ولا محتوى تاني.</p>
+      <p class="note">هذه الصفحة تلتقط صور البطاقة فقط، وترسلها إلى صاحب الرابط. لا حسابات ولا محتوى آخر.</p>
     </div>
   </section>
 
@@ -111,7 +111,7 @@
       <div id="guide"><span id="guideLabel">حط البطاقة جوه الإطار</span>
         <i class="cn tl"></i><i class="cn tr"></i><i class="cn bl"></i><i class="cn br"></i></div>
     </div>
-    <p id="hint">حرّك الموبايل لحد ما الإطار يترسم حوالين البطاقة.</p>
+    <p id="hint">ضع البطاقة داخل الإطار</p>
     <div class="bottom">
       <button id="btnShoot">تصوير</button>
       <button class="ghost" id="btnUpload">رفع صورة من الجهاز</button>
@@ -571,17 +571,14 @@ function cardMetrics(cardCanvas) {
 }
 
 const MSG = {
-  none: { t: 'مفيش كارت واضح في الصورة', f: 'صوّر البطاقة على خلفية مختلفة عنها (مش بيضا ولا فاتحة زيها)، وخلي الحواف الأربعة داخل الصورة.' },
-  frame: { t: 'الكارت مش جوه الإطار', f: 'قرّب الكارت وخليه يملا الإطار اللي في النص، بحيث الحواف الأربعة باينة.' },
-  edges: { t: 'حواف الكارت مش باينة', f: 'اتأكد إن البطاقة كلها جوه الصورة وحوافها ظاهرة على خلفية مختلفة، ومفيش صباع أو حاجة مغطياها.' },
-  shape: { t: 'شكل البطاقة مش مظبوط', f: 'صوّر البطاقة كاملة من غير ما تكون مطوية أو مغطية حتة منها.' },
-  tilt: { t: 'الميل/المنظور مش مظبوط', f: 'خلّي الموبايل فوق البطاقة بالظبط (موازي لها) وصوّر من فوقها مباشرة، مش من جنب.' },
-  res: { t: 'دقة الصورة قليلة', f: 'قرّب الكاميرا شوية من البطاقة عشان تاخد أكبر عدد نقط — المطلوب ١٠١٦×٦٣٨ على الأقل.' },
-  blur: { t: 'الصورة مش واضحة', f: 'ثبّت إيدك، اضغط على الشاشة عشان التركيز يظبط، وصوّر تاني.' },
-  bright: { t: 'الإضاءة زيادة', f: 'فيه أجزاء محروقة من النور — ابعد عن النور المباشر أو غيّر مكان التصوير.' },
-  dark: { t: 'الإضاءة ضعيفة', f: 'صوّر في مكان أفتح، وخلي النور على البطاقة مش وراها.' },
-  glare: { t: 'فيه انعكاس/لمعة على البيانات', f: 'لف البطاقة شوية أو حرّكها بعيد عن مصدر النور اللي بيتعكس على السطح.' },
-  contrast: { t: 'البيانات باهتة', f: 'التباين ضعيف — جرّب إضاءة أحسن أو خلفية أغمق، وتأكد إن الكاميرا نضيفة.' }
+  blur: 'الصورة غير واضحة. ثبّت الهاتف وأعد التصوير.',
+  bright: 'الإضاءة زائدة. أعد التصوير بعيدًا عن الضوء المباشر.',
+  dark: 'الإضاءة ضعيفة. أعد التصوير في مكان أفضل.',
+  glare: 'انعكاس ضوء على البيانات. غيّر زاوية الإضاءة وأعد التصوير.',
+  contrast: 'الصورة باهتة. أعد التصوير.',
+  res: 'الصورة صغيرة. قرّب الهاتف من البطاقة وأعد التصوير.',
+  shape: 'الصورة غير واضحة. ثبّت الهاتف وأعد التصوير.',
+  none: 'الصورة غير واضحة. ثبّت الهاتف وأعد التصوير.'
 };
 
 function rectToQuad(r) { return [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]]; }
@@ -761,7 +758,7 @@ function detectOnce() {
   } catch (e) { S.liveQuad = null; S.liveConf = false; }
   detBusy = false;
   drawOverlay();
-  hintOnce(S.liveConf ? '✓ البطاقة اتحددت — اضغط تصوير' : 'حرّك الموبايل لحد ما الإطار يترسم حوالين البطاقة.');
+  hintOnce(S.liveConf ? 'البطاقة محددة. اضغط تصوير.' : 'ضع البطاقة داخل الإطار');
 }
 
 function startDetect() {
@@ -791,7 +788,7 @@ function guideInImage(iw, ih) {
 async function startCam() {
   if (S.stream) return;
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    setHint('المتصفح ده مش بيفتح الكاميرا. استخدم «رفع صورة من الجهاز».');
+    setHint('تعذّر فتح الكاميرا. استخدم «رفع صورة من الجهاز».');
     $('btnShoot').disabled = true; return;
   }
   try {
@@ -802,11 +799,11 @@ async function startCam() {
     await cam.play();
     S.camReady = true;
     $('btnShoot').disabled = false;
-    lastHint = 'حرّك الموبايل لحد ما الإطار يترسم حوالين البطاقة.';
+    lastHint = 'ضع البطاقة داخل الإطار';
     setHint(lastHint);
   } catch (e) {
     S.camReady = false;
-    setHint('مش قادر أفتح الكاميرا (' + (e && e.name ? e.name : 'خطأ') + '). استخدم «رفع صورة من الجهاز».');
+    setHint('تعذّر فتح الكاميرا. استخدم «رفع صورة من الجهاز».');
     $('btnShoot').disabled = true;
   }
 }
@@ -838,11 +835,8 @@ function showPreview(el, c) {
 function reasons(rep) {
   const keys = (rep.fails || []).slice(0, 2);
   let h = '';
-  for (let i = 0; i < keys.length; i++) {
-    const g = MSG[keys[i]] || { t: keys[i], f: '' };
-    h += '<p class="why"><b>' + g.t + '</b><span>' + g.f + '</span></p>';
-  }
-  if (!h) h = '<p class="why"><b>الصورة مش واضحة</b><span>جرّب تصوّر تاني بإضاءة أحسن.</span></p>';
+  for (let i = 0; i < keys.length; i++) h += '<p class="why">' + (MSG[keys[i]] || MSG.blur) + '</p>';
+  if (!h) h = '<p class="why">' + MSG.blur + '</p>';
   return h;
 }
 
@@ -876,25 +870,25 @@ async function handleSource(canvas) {
   const accept = function () {
     if (S.step === 'front') S.front = rep.card; else S.back = rep.card;
     box.className = 'card good';
-    box.innerHTML = '<p class="vtitle">✓ ' + label + ' اتقري كويس</p>';
+    box.innerHTML = '<p class="vtitle">✓ ' + label + ' واضح</p>';
     addBtn('', S.step === 'front' ? 'اقلب البطاقة' : 'البطاقة جاهزة', function () {
       if (S.step === 'front') openCapture('back'); else finishCard();
     });
-    addBtn('ghost', 'صوّر تاني', function () { openCapture(S.step); });
+    addBtn('ghost', 'إعادة التصوير', function () { openCapture(S.step); });
   };
 
   if (rep.ok && !rep.m.fallback) { accept(); return; }
   if (rep.ok && rep.m.fallback) {
     box.className = 'card warn';
-    box.innerHTML = '<p class="vtitle">دي القصة اللي طلعت</p>' +
-      '<p class="why"><b>مش لاقي البطاقة أوتوماتيك</b><span>قصّيتها من نص الصورة. شوف القصة: لو البطاقة متقطوعة أو مش مظبوطة، صوّر تاني.</span></p>';
-    addBtn('', 'صوّر تاني', function () { openCapture(S.step); });
-    addBtn('ghost', 'استخدمها زي ما هي', accept);
+    box.innerHTML = '<p class="vtitle">لم نحدد البطاقة تلقائيًا</p>' +
+      '<p class="why">هذه القصّة من منتصف الصورة. راجعها، وإن كانت البطاقة غير كاملة أعد التصوير.</p>';
+    addBtn('', 'إعادة التصوير', function () { openCapture(S.step); });
+    addBtn('ghost', 'استخدم هذه الصورة', accept);
     return;
   }
   box.className = 'card bad';
-  box.innerHTML = '<p class="vtitle">✕ الصورة محتاجة تتاخد تاني</p>' + reasons(rep);
-  addBtn('', 'حاول مرة أخرى', function () { openCapture(S.step); });
+  box.innerHTML = '<p class="vtitle">أعد التصوير</p>' + reasons(rep);
+  addBtn('', 'إعادة التصوير', function () { openCapture(S.step); });
 }
 
 $('btnStart').onclick = function () { openCapture('front'); };
@@ -917,7 +911,7 @@ fileIn.onchange = function () {
     handleSource(c);
     URL.revokeObjectURL(img.src);
   };
-  img.onerror = function () { setHint('مش قادر أقرأ الصورة دي. جرّب صورة تانية (JPG أو PNG).'); };
+  img.onerror = function () { setHint('تعذّر قراءة الصورة. جرّب صورة أخرى (JPG أو PNG).'); };
   img.src = URL.createObjectURL(f);
   fileIn.value = '';
 };
@@ -927,17 +921,17 @@ async function finishCard() {
   showPreview($('donePreview'), S.sheet);
   screen('scDone');
   $('sendState').className = 'state';
-  $('sendState').textContent = 'بنبعت الصورة…';
+  $('sendState').textContent = 'جارٍ الإرسال…';
   const r = await sendToDrive();
   if (r.sent) {
     $('sendState').className = 'state ok';
-    $('sendState').textContent = '✓ الصورة اتبعتت لصاحب الطلب';
+    $('sendState').textContent = 'تم الإرسال';
   } else if (r.skipped) {
     $('sendState').className = 'state';
-    $('sendState').textContent = 'الصورة جاهزة — نزّلها وابعتها لصاحب الطلب';
+    $('sendState').textContent = 'الصورة جاهزة. نزّلها وأرسلها إلى صاحب الطلب.';
   } else {
     $('sendState').className = 'state bad';
-    $('sendState').textContent = 'الإرسال مكملش — ابعتها بالزرار اللي تحت';
+    $('sendState').textContent = 'تعذّر الإرسال. أرسلها بالزر أدناه.';
   }
 }
 
