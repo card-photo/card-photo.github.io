@@ -429,7 +429,8 @@ const ID = {
   codeShare: 0.10,          /* the block covers at least this much of the card */
   codeW: 0.55,              /* and spans at least this much of the card width... */
   codeH: 0.20,              /* ...and this much of its height */
-  codeEdge: 0.12,           /* and averages this much edge density inside the block */
+  codeEdge: 0.15,           /* and averages this much edge density inside the block, so a
+                               shadow or a printed panel cannot pass for a barcode */
   edgeInset: 0.01           /* how close a corner may come to the photo edge before the
                                card counts as cut off by the picture */
 };
@@ -828,8 +829,8 @@ function contentMetrics(card) {
   for (let i = 0; i < darkMask.length; i++) {
     darkMask[i] = (cMean[i] <= paper - ID.cellDarkDelta && cStd[i] >= ID.cellTextureMin) ? 1 : 0;
   }
-  /* close one-cell gaps: a glare streak, a crease or a printed line crossing the
-     portrait must not cut the block in two */
+  /* diagnostics only now: the portrait is measured and reported, but it does not decide
+     the side. Gaps are closed so the numbers stay meaningful on a streaky photo. */
   for (let pass = 0; pass < 2; pass++) {
     const grown = darkMask.slice();
     for (let y = 1; y < GY - 1; y++) for (let x = 1; x < GX - 1; x++) {
@@ -851,10 +852,10 @@ function contentMetrics(card) {
   }
   const code = largestBlock(codeMask);
   const barcode = code.share >= ID.codeShare && code.w >= ID.codeW && code.h >= ID.codeH && code.edge >= ID.codeEdge;
-  /* one verdict per image, the same on both steps. The barcode wins: a back can carry a
-     dark panel that looks like a photo, but a front never carries a barcode block. */
-  const side = barcode ? 'back' : (portrait ? 'front' : 'back');
-  const hasPhoto = side === 'front';
+  /* the whole side decision, in one line: the barcode block is on the back and nowhere
+     else, so its presence decides. Nothing about the portrait takes part. */
+  const side = barcode ? 'back' : 'front';
+  const hasPhoto = barcode;
   const isCard = inkShare >= ID.inkMin && inkShare <= ID.inkMax && edgeDensity >= ID.edgeMin
     && (bands >= ID.bandsMin || barcode);
   return {
