@@ -44,8 +44,8 @@
     background:#DCE8F6;border:1px solid var(--line)}
   #cam,#still{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
   #still{display:none}
-  #ovl{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
-  #guide{display:none}
+  #guide{position:absolute;pointer-events:none;border:2px dashed var(--acc);border-radius:12px;
+    box-shadow:0 0 0 9999px rgba(241,246,252,.62)}
   #guide .cn{position:absolute;width:26px;height:26px;border:3px solid var(--acc);border-radius:6px}
   #guide .cn.tl{top:-3px;right:-3px;border-left:0;border-bottom:0}
   #guide .cn.tr{top:-3px;left:-3px;border-right:0;border-bottom:0}
@@ -107,7 +107,6 @@
     <div id="stage">
       <video id="cam" playsinline autoplay muted></video>
       <canvas id="still"></canvas>
-      <canvas id="ovl"></canvas>
       <div id="guide"><span id="guideLabel">حط البطاقة جوه الإطار</span>
         <i class="cn tl"></i><i class="cn tr"></i><i class="cn bl"></i><i class="cn br"></i></div>
     </div>
@@ -359,20 +358,22 @@ function composeSheet(front, back) {
 
 /* ===== analysis: locate card, measure quality, decide ===== */
 const LIM = {
-  /* detection is a bonus, not a gate: the guide frame is only a visual aid */
-  trustSupport: 0.35,       /* use a detected quad only when its sides sit on real edges */
-  trustAspect: 0.30,
-  trustArea: 0.12,
-  minEdgeSupport: 0.18,     /* kept for diagnostics only */
-  aspectTol: 0.45,          /* kept for diagnostics only */
-  guideIou: 0.10,           /* kept for diagnostics only */
-  resTol: 0.45,             /* only reject when the card is really too small in the photo */
-  minLap: 45,               /* Laplacian variance: reject only genuinely soft images */
-  maxClipHigh: 0.35,        /* blown-out pixels (only fails together with lost contrast) */
-  maxClipLow: 0.28,
-  minMean: 42, maxMean: 236,
-  maxGlare: 0.06,           /* bright, colourless, flat area = reflection */
-  minContrast: 35
+  /* the detected card is used (and straightened) only when it is clearly the card
+     and it sits roughly inside the guide frame; otherwise we crop the guide */
+  trustSupport: 0.45,
+  trustAspect: 0.25,
+  trustArea: 0.05,
+  trustIou: 0.45,
+  minEdgeSupport: 0.45,     /* kept for diagnostics only */
+  aspectTol: 0.25,          /* kept for diagnostics only */
+  guideIou: 0.45,           /* kept for diagnostics only */
+  resTol: 0.55,             /* card must not be tiny in the photo */
+  minLap: 68,               /* Laplacian variance: a normal photo passes, a soft one does not */
+  maxClipHigh: 0.22,        /* blown-out pixels */
+  maxClipLow: 0.20,
+  minMean: 52, maxMean: 228,
+  maxGlare: 0.03,           /* bright, colourless, flat area = reflection */
+  minContrast: 57
 };
 
 function otsu(g) {
@@ -607,7 +608,7 @@ function fallbackQuad(srcCanvas, guide) {
   return rectToQuad({ x: x, y: y, w: w, h: h });
 }
 
-function analyze(srcCanvas, guide, liveQuad) {
+function analyze(srcCanvas, guide) {
   const fails = [], m = {};
   const det = findCard(srcCanvas);
   m.detected = !!(det && det.found);
@@ -617,10 +618,17 @@ function analyze(srcCanvas, guide, liveQuad) {
     const minSup = Math.min.apply(null, det.support);
     const arErr = Math.abs(det.ar - CARD_AR) / CARD_AR;
     m.minSupport = minSup; m.arErr = arErr;
-    /* trust the detected quad only when it is clearly the card; otherwise crop the guide */
-    if (minSup >= LIM.trustSupport && arErr <= LIM.trustAspect && m.areaFrac >= LIM.trustArea) quad = det.quad;
+    /* trust the detected quad only when it is clearly the card and sits roughly
+       inside the guide frame; otherwise we crop the guide region */
+    let iou = null;
+    if (guide) {
+      const gr = { x0: guide.x / srcCanvas.width, y0: guide.y / srcCanvas.height, x1: (guide.x + guide.w) / srcCanvas.width, y1: (guide.y + guide.h) / srcCanvas.height };
+      const qn = det.quad.map(function (p) { return [p[0] / srcCanvas.width, p[1] / srcCanvas.height]; });
+      iou = iouRectQuad(gr, qn);
+      m.iou = iou;
+    }
+    if (minSup >= LIM.trustSupport && arErr <= LIM.trustAspect && m.areaFrac >= LIM.trustArea && (iou === null || iou >= LIM.trustIou)) quad = det.quad;
   }
-  if (!quad && liveQuad && liveQuad.length === 4) { quad = liveQuad; m.live = true; }
   if (!quad) { quad = fallbackQuad(srcCanvas, guide); m.fallback = true; } else { m.fallback = false; }
   if (guide) {
     const gr = { x0: guide.x / srcCanvas.width, y0: guide.y / srcCanvas.height, x1: (guide.x + guide.w) / srcCanvas.width, y1: (guide.y + guide.h) / srcCanvas.height };
@@ -628,7 +636,8 @@ function analyze(srcCanvas, guide, liveQuad) {
     m.iou = iouRectQuad(gr, qn);
     m.cover = Math.abs(polyArea(qn)) / ((gr.x1 - gr.x0) * (gr.y1 - gr.y0));
   }
-  /* the guide frame is a visual aid, not a gate: never reject for frame, edges, shape or tilt */
+  /* the frame itself is not a rejection reason: the crop follows the card when it
+     is clear, otherwise the guide region */
   const q = quad;
   const wTop = dist(q[0], q[1]), wBot = dist(q[3], q[2]), hL = dist(q[0], q[3]), hR = dist(q[1], q[2]);
   m.wTop = wTop; m.wBot = wBot; m.hL = hL; m.hR = hR;
@@ -658,12 +667,11 @@ const UPLOAD_ENDPOINT = "https://script.google.com/macros/s/AKfycbwPQfeVgbjij5GL
 const $ = function (id) { return document.getElementById(id); };
 const cam = $('cam'), still = $('still'), stage = $('stage'), guide = $('guide'),
   hint = $('hint'), capTitle = $('capTitle');
-const S = { step: 'front', front: null, back: null, sheet: null, stream: null, busy: false, camReady: false, liveQuad: null, liveConf: false };
+const S = { step: 'front', front: null, back: null, sheet: null, stream: null, busy: false, camReady: false };
 
 function screen(id) {
   const list = document.querySelectorAll('.screen');
   for (let i = 0; i < list.length; i++) list[i].classList.toggle('on', list[i].id === id);
-  if (id !== 'scCapture' && typeof stopDetect === 'function') stopDetect();
 }
 function setHint(t) { hint.textContent = t; }
 
@@ -676,107 +684,7 @@ function layoutGuide() {
   guide.style.left = ((r.width - gw) / 2) + 'px';
   guide.style.top = ((r.height - gh) / 2) + 'px';
 }
-window.addEventListener('resize', function () { layoutGuide(); sizeOverlay(); drawOverlay(); });
-
-/* ===== live card outline: detect on a small copy of the feed, draw the quad on top ===== */
-const ovl = $('ovl');
-let detTimer = null, detBusy = false, detCv = null, smoothQuad = null, lastHint = '';
-
-function sizeOverlay() {
-  const r = stage.getBoundingClientRect();
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  ovl.width = Math.max(1, Math.round(r.width * dpr));
-  ovl.height = Math.max(1, Math.round(r.height * dpr));
-  const c = ovl.getContext('2d');
-  if (c) c.setTransform(dpr, 0, 0, dpr, 0, 0);
-}
-
-/* the video is drawn with object-fit: cover, so map video pixels onto the stage box */
-function videoToStage() {
-  const r = stage.getBoundingClientRect();
-  const vw = cam.videoWidth || 0, vh = cam.videoHeight || 0;
-  if (!r.width || !r.height || !vw || !vh) return null;
-  const scale = Math.max(r.width / vw, r.height / vh);
-  return { scale: scale, ox: (r.width - vw * scale) / 2, oy: (r.height - vh * scale) / 2 };
-}
-
-function drawOverlay() {
-  const c = ovl.getContext('2d');
-  if (!c) return;
-  const r = stage.getBoundingClientRect();
-  c.clearRect(0, 0, r.width, r.height);
-  const q = S.liveQuad, m = videoToStage();
-  if (!q || q.length !== 4 || !m) return;
-  const pts = q.map(function (p) { return [m.ox + p[0] * m.scale, m.oy + p[1] * m.scale]; });
-  const ok = !!S.liveConf;
-  c.beginPath();
-  for (let i = 0; i < 4; i++) { const p = pts[i]; if (i) c.lineTo(p[0], p[1]); else c.moveTo(p[0], p[1]); }
-  c.closePath();
-  if (ok) { c.fillStyle = 'rgba(30,127,79,.12)'; c.fill(); }
-  c.lineWidth = ok ? 4 : 3;
-  c.strokeStyle = ok ? '#1E7F4F' : 'rgba(31,111,208,.85)';
-  c.setLineDash(ok ? [] : [10, 8]);
-  c.stroke();
-  c.setLineDash([]);
-  for (let i = 0; i < 4; i++) {
-    c.beginPath(); c.arc(pts[i][0], pts[i][1], ok ? 7 : 5, 0, Math.PI * 2);
-    c.fillStyle = ok ? '#1E7F4F' : '#1F6FD0'; c.fill();
-    c.lineWidth = 2; c.strokeStyle = '#fff'; c.stroke();
-  }
-}
-
-function hintOnce(t) { if (t !== lastHint) { lastHint = t; setHint(t); } }
-
-function confOf(d) {
-  if (!d || !d.found) return false;
-  const minSup = Math.min.apply(null, d.support);
-  const arErr = Math.abs(d.ar - CARD_AR) / CARD_AR;
-  const af = d.area / (d.w * d.h);
-  return minSup >= 0.45 && arErr <= 0.18 && af >= 0.02;
-}
-
-function detectOnce() {
-  if (detBusy || !S.camReady) return;
-  const vw = cam.videoWidth || 0, vh = cam.videoHeight || 0;
-  if (!vw || !vh) return;
-  detBusy = true;
-  try {
-    const k = Math.min(1, 460 / Math.max(vw, vh));           /* the detector's own working size, so no second downscale */
-    const w = Math.max(32, Math.round(vw * k)), h = Math.max(32, Math.round(vh * k));
-    if (!detCv) detCv = mkCanvas(w, h);
-    else if (detCv.width !== w || detCv.height !== h) { detCv.width = w; detCv.height = h; }
-    cx(detCv).drawImage(cam, 0, 0, w, h);
-    const d = findCard(detCv, true);
-    const back = vw / w;
-    if (d && d.found) {
-      const q = d.quad.map(function (p) { return [p[0] * back, p[1] * back]; });
-      const conf = confOf(d);
-      smoothQuad = (smoothQuad && conf && S.liveConf)
-        ? q.map(function (p, i) { return [smoothQuad[i][0] * 0.45 + p[0] * 0.55, smoothQuad[i][1] * 0.45 + p[1] * 0.55]; })
-        : q;
-      S.liveQuad = smoothQuad;
-      S.liveConf = conf;
-    } else { S.liveQuad = null; S.liveConf = false; smoothQuad = null; }
-  } catch (e) { S.liveQuad = null; S.liveConf = false; }
-  detBusy = false;
-  drawOverlay();
-  hintOnce(S.liveConf ? 'البطاقة محددة. اضغط تصوير.' : 'ضع البطاقة داخل الإطار');
-}
-
-function startDetect() {
-  sizeOverlay();
-  if (detTimer) return;
-  lastHint = '';
-  detectOnce();
-  detTimer = setInterval(detectOnce, 400);
-}
-
-function stopDetect() {
-  if (detTimer) { clearInterval(detTimer); detTimer = null; }
-  S.liveQuad = null; S.liveConf = false; smoothQuad = null;
-  const c = ovl.getContext('2d');
-  if (c) { const r = stage.getBoundingClientRect(); c.clearRect(0, 0, r.width, r.height); }
-}
+window.addEventListener('resize', layoutGuide);
 
 function guideInImage(iw, ih) {
   const r = stage.getBoundingClientRect();
@@ -801,8 +709,7 @@ async function startCam() {
     await cam.play();
     S.camReady = true;
     $('btnShoot').disabled = false;
-    lastHint = 'ضع البطاقة داخل الإطار';
-    setHint(lastHint);
+    setHint('ضع البطاقة داخل الإطار');
   } catch (e) {
     S.camReady = false;
     setHint('تعذّر فتح الكاميرا. افتح الصفحة في متصفح آخر.');
@@ -817,8 +724,7 @@ function openCapture(which) {
   $('d2').className = 'dot' + (which === 'back' ? ' on' : '');
   still.style.display = 'none'; cam.style.display = 'block'; guide.style.display = 'block';
   screen('scCapture');
-  requestAnimationFrame(function () { layoutGuide(); sizeOverlay(); });
-  startDetect();
+  requestAnimationFrame(layoutGuide);
   startCam();
 }
 
@@ -853,7 +759,6 @@ function addBtn(cls, text, fn) {
 
 async function handleSource(canvas) {
   if (S.busy) return;
-  const liveQuad = (S.liveQuad && S.liveQuad.length === 4) ? S.liveQuad.slice() : null;
   S.busy = true;
   screen('scResult');
   const box = $('verdict');
@@ -863,7 +768,9 @@ async function handleSource(canvas) {
   $('resActions').innerHTML = '';
   await new Promise(function (r) { setTimeout(r, 30); });
   let rep;
-  try { rep = analyze(canvas, null, liveQuad); } catch (e) { rep = { ok: false, fails: ['none'], m: {} }; }
+  let guideRect = null;
+  try { guideRect = guideInImage(canvas.width, canvas.height); } catch (e) { guideRect = null; }
+  try { rep = analyze(canvas, guideRect); } catch (e) { rep = { ok: false, fails: ['none'], m: {} }; }
   S.busy = false;
   const label = S.step === 'front' ? 'الوجه الأمامي' : 'الوجه الخلفي';
   $('resActions').innerHTML = '';
@@ -879,15 +786,7 @@ async function handleSource(canvas) {
     addBtn('ghost', 'إعادة التصوير', function () { openCapture(S.step); });
   };
 
-  if (rep.ok && !rep.m.fallback) { accept(); return; }
-  if (rep.ok && rep.m.fallback) {
-    box.className = 'card warn';
-    box.innerHTML = '<p class="vtitle">لم نحدد البطاقة تلقائيًا</p>' +
-      '<p class="why">هذه القصّة من منتصف الصورة. راجعها، وإن كانت البطاقة غير كاملة أعد التصوير.</p>';
-    addBtn('', 'إعادة التصوير', function () { openCapture(S.step); });
-    addBtn('ghost', 'استخدم هذه الصورة', accept);
-    return;
-  }
+  if (rep.ok) { accept(); return; }
   box.className = 'card bad';
   box.innerHTML = '<p class="vtitle">أعد التصوير</p>' + reasons(rep);
   addBtn('', 'إعادة التصوير', function () { openCapture(S.step); });
