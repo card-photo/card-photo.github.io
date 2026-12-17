@@ -346,6 +346,8 @@ function warpCard(srcCanvas, quad) {
 
 /* --- one sheet: front on top, back below, 5 mm gap, white background --- */
 const SHEET_W = CARD_W, SHEET_H = 1335, SHEET_GAP = 59;
+/* how long the good result stays on screen before the flow moves on by itself */
+const RESULT_DWELL = 1200;
 function composeSheet(front, back) {
   const c = mkCanvas(SHEET_W, SHEET_H), x = cx(c);
   x.fillStyle = '#ffffff'; x.fillRect(0, 0, SHEET_W, SHEET_H);
@@ -798,17 +800,17 @@ async function handleSource(canvas, guideRect) {
   $('resActions').innerHTML = '';
   if (rep.card) showPreview($('resPreview'), rep.card);
 
-  const accept = function () {
+  if (rep.ok) {
+    /* no manual accept: he sees the result, then it moves on by itself */
     if (S.step === 'front') S.front = rep.card; else S.back = rep.card;
     box.className = 'card good';
     box.innerHTML = '<p class="vtitle">✓ ' + label + ' واضح</p>';
-    addBtn('', S.step === 'front' ? 'اقلب البطاقة' : 'البطاقة جاهزة', function () {
+    $('resActions').innerHTML = '';
+    setTimeout(function () {
       if (S.step === 'front') openCapture('back'); else finishCard();
-    });
-    addBtn('ghost', 'إعادة التصوير', function () { openCapture(S.step); });
-  };
-
-  if (rep.ok) { accept(); return; }
+    }, RESULT_DWELL);
+    return;
+  }
   box.className = 'card bad';
   box.innerHTML = '<p class="vtitle">أعد التصوير</p>' + reasons(rep);
   addBtn('', 'إعادة التصوير', function () { openCapture(S.step); });
