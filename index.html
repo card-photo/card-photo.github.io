@@ -400,7 +400,8 @@ const ID = {
   photoInkMax: 1.00,        /* a solid dark cell is still photo, not paper */
   photoMinShare: 0.055,     /* a photo covers at least this much of the card */
   photoMinW: 0.12,          /* and is at least this wide... */
-  photoMaxW: 0.62,          /* ...but not the whole card, which is one dark blur, not a photo */
+  photoSpanW: 0.85,         /* a block this wide... */
+  photoSpanH: 0.85,         /* ...and this tall is the whole crop going dark, not a photo */
   photoMinH: 0.22,          /* ...and this tall, as a share of the card */
   edgeInset: 0.01           /* how close a corner may come to the photo edge before the
                                card counts as cut off by the picture */
@@ -742,7 +743,8 @@ function contentMetrics(card) {
   const bw = best.n ? (best.x1 - best.x0 + 1) / GX : 0;
   const bh = best.n ? (best.y1 - best.y0 + 1) / GY : 0;
   const left = best.n ? best.x0 / GX : 0;
-  const hasPhoto = share >= ID.photoMinShare && bw >= ID.photoMinW && bw <= ID.photoMaxW && bh >= ID.photoMinH;
+  const wholeCard = bw >= ID.photoSpanW && bh >= ID.photoSpanH;
+  const hasPhoto = share >= ID.photoMinShare && bw >= ID.photoMinW && bh >= ID.photoMinH && !wholeCard;
   const isCard = inkShare >= ID.inkMin && inkShare <= ID.inkMax && bands >= ID.bandsMin && edgeDensity >= ID.edgeMin;
   return {
     isCard: isCard, hasPhoto: hasPhoto,
@@ -773,7 +775,10 @@ function analyze(srcCanvas, guide, step) {
       if (probe) {
         const pc = contentMetrics(probe);
         for (const k in pc.m) m[k] = pc.m[k];
-        if (pc.isCard) return { ok: false, fails: ['incomplete'], m: m };
+        /* the frame crop carries the desk around the card, so a dark surround can push
+           the ink past the card ceiling: printed bands and edges are enough here */
+        const printed = pc.m.ink >= ID.inkMin && pc.m.bands >= ID.bandsMin && pc.m.edge >= ID.edgeMin;
+        if (printed) return { ok: false, fails: ['incomplete'], m: m };
       }
     }
     const cut = (why === 'edge' || why === 'clipped' || why === 'guide' || why === 'area');
