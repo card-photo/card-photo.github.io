@@ -364,9 +364,10 @@ const LIM = {
      passes every check below. Otherwise we crop the guide frame instead. */
   trustSupport: 0.45,       /* edge support of the fitted quad */
   trustAspect: 0.25,        /* relative tolerance around the card aspect ratio */
-  trustArea: 0.05,          /* smallest share of the photo a card may cover */
-  trustAreaMax: 0.98,
-  trustIou: 0.45,           /* overlap with the guide frame the user saw */
+  trustAreaMax: 0.98,       /* a quad covering the whole photo is the frame, not a card.
+                               There is no minimum: a card fully inside the photo passes
+                               however much margin is around it. */
+  trustIou: 0.45,           /* diagnostics only: overlap with the guide frame the user saw */
   minEdgeSupport: 0.45,     /* kept for diagnostics only */
   aspectTol: 0.25,          /* kept for diagnostics only */
   guideIou: 0.45,           /* kept for diagnostics only */
@@ -382,7 +383,10 @@ const LIM = {
 /* --- what makes it a national ID card, and which side ---
    every threshold is named so it can be tuned without hunting through code */
 const ID = {
-  inkDark: 60,              /* a pixel this dark counts as printed ink */
+  inkThrMin: 45,            /* the print/paper split is read from the crop itself (Otsu),
+                               kept inside this band so a bright card in sunlight and a dim
+                               room both land on a sane split instead of a fixed luma */
+  inkThrMax: 180,
   inkMin: 0.030,            /* less ink than this and nothing is printed on it */
   inkMax: 0.62,             /* more than this and the crop is mostly dark, not a card */
   bandMinInk: 0.015,        /* a row of pixels with this much ink is part of a text band */
@@ -398,7 +402,8 @@ const ID = {
   photoMinW: 0.12,          /* and is at least this wide... */
   photoMaxW: 0.62,          /* ...but not the whole card, which is one dark blur, not a photo */
   photoMinH: 0.22,          /* ...and this tall, as a share of the card */
-  frameTol: 0.06            /* how far past the guide frame a corner may sit: a card filling the frame plus a little tilt */
+  edgeInset: 0.01           /* how close a corner may come to the photo edge before the
+                               card counts as cut off by the picture */
 };
 
 function otsu(g) {
@@ -634,23 +639,10 @@ function quadInGuide(q, guide, sw, sh) {
   return iouRectQuad(rect, nq);
 }
 
-/* the whole card has to sit inside the frame the user saw, not just near it */
-function quadInFrame(q, guide, sw, sh) {
-  if (!guide || !(guide.w > 8) || !(guide.h > 8)) return true;
-  const tol = Math.min(guide.w, guide.h) * ID.frameTol;
-  const x0 = guide.x - tol, x1 = guide.x + guide.w + tol;
-  const y0 = guide.y - tol, y1 = guide.y + guide.h + tol;
-  for (let i = 0; i < q.length; i++) {
-    const p = q[i];
-    if (p[0] < x0 || p[0] > x1 || p[1] < y0 || p[1] > y1) return false;
-  }
-  return true;
-}
-
 /* a card that runs off the edge of the photo was not fully photographed, so a
    warp of it would invent pixels: that quad is never trusted */
 function quadInside(q, sw, sh) {
-  const mx = sw * 0.01, my = sh * 0.01;
+  const mx = sw * ID.edgeInset, my = sh * ID.edgeInset;
   for (let i = 0; i < q.length; i++) {
     const p = q[i];
     if (p[0] < mx || p[0] > sw - mx || p[1] < my || p[1] > sh - my) return false;
@@ -670,11 +662,12 @@ function detectCard(srcCanvas, guide) {
   out.m.dArea = quadAreaShare(q, sw, sh);
   out.m.dAspect = quadAspect(q);
   out.m.dIou = quadInGuide(q, guide, sw, sh);
-  if (!(out.m.dArea >= LIM.trustArea && out.m.dArea <= LIM.trustAreaMax)) { out.why = 'area'; return out; }
+  /* framing: the card only has to be fully inside the photo. How much of the frame it
+     fills does not matter, the crop and upscale handle the rest. A card cut by the
+     photo edge is the one thing that is rejected here. */
+  if (!(out.m.dArea <= LIM.trustAreaMax)) { out.why = 'edge'; return out; }
   if (!quadInside(q, sw, sh)) { out.why = 'edge'; return out; }
-  if (!quadInFrame(q, guide, sw, sh)) { out.why = 'clipped'; return out; }
   if (!(out.m.dAspect >= CARD_AR * (1 - LIM.trustAspect) && out.m.dAspect <= CARD_AR * (1 + LIM.trustAspect))) { out.why = 'aspect'; return out; }
-  if (out.m.dIou < LIM.trustIou) { out.why = 'guide'; return out; }
   if (out.m.dSupport < LIM.trustSupport) { out.why = 'support'; return out; }
   out.used = true; out.quad = q;
   return out;
@@ -687,7 +680,11 @@ function contentMetrics(card) {
   const g = lumaOf(id);
   const inkMask = new Uint8Array(N);
   let ink = 0;
-  for (let i = 0; i < N; i++) { if (g[i] < ID.inkDark) { inkMask[i] = 1; ink++; } }
+  /* the print/paper split follows the crop's own tone, so a card in bright sun and a
+     card in a dim room are measured the same way. A blank photo has no split to find
+     and still lands with no text bands. */
+  const inkThr = Math.max(ID.inkThrMin, Math.min(ID.inkThrMax, otsu(g)));
+  for (let i = 0; i < N; i++) { if (g[i] < inkThr) { inkMask[i] = 1; ink++; } }
   const inkShare = ink / N;
   /* horizontal text bands: rows that carry print, grouped into lines */
   const rowInk = new Float32Array(H);
