@@ -757,7 +757,7 @@ function addBtn(cls, text, fn) {
   return b;
 }
 
-async function handleSource(canvas) {
+async function handleSource(canvas, guideRect) {
   if (S.busy) return;
   S.busy = true;
   screen('scResult');
@@ -768,9 +768,7 @@ async function handleSource(canvas) {
   $('resActions').innerHTML = '';
   await new Promise(function (r) { setTimeout(r, 30); });
   let rep;
-  let guideRect = null;
-  try { guideRect = guideInImage(canvas.width, canvas.height); } catch (e) { guideRect = null; }
-  try { rep = analyze(canvas, guideRect); } catch (e) { rep = { ok: false, fails: ['none'], m: {} }; }
+  try { rep = analyze(canvas, guideRect || null); } catch (e) { rep = { ok: false, fails: ['none'], m: {} }; }
   S.busy = false;
   const label = S.step === 'front' ? 'الوجه الأمامي' : 'الوجه الخلفي';
   $('resActions').innerHTML = '';
@@ -798,7 +796,12 @@ $('btnBack').onclick = function () {
 };
 $('btnShoot').onclick = function () {
   if (!S.camReady) { setHint('تعذّر فتح الكاميرا. افتح الصفحة في متصفح آخر.'); return; }
-  handleSource(grabFrame());
+  const frame = grabFrame();
+  /* the guide rect has to be read while the capture screen is still on screen */
+  let g = null;
+  try { g = guideInImage(frame.width, frame.height); } catch (e) { g = null; }
+  if (!g || !(g.w > 8) || !(g.h > 8)) g = null;
+  handleSource(frame, g);
 };
 
 async function finishCard() {
