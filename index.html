@@ -646,7 +646,7 @@ function analyze(srcCanvas, guide) {
   m.skew = Math.max(skewW, skewH);
   const longE = Math.max(wTop, wBot, hL, hR), shortE = Math.min(wTop, wBot, hL, hR);
   m.srcW = longE; m.srcH = shortE;
-  if (longE < CARD_W * LIM.resTol || shortE < CARD_H * LIM.resTol) fails.push('res');
+  if (longE < CARD_W * LIM.resTol) fails.push('res');
   const card = warpCard(srcCanvas, q);
   if (!card) { fails.push('shape'); return { ok: false, fails: fails, m: m, det: det }; }
   const mm = cardMetrics(card);
