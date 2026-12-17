@@ -139,7 +139,7 @@
 </div>
 <script>
 /* ===== core: detection + homography + quality ===== */
-const CARD_W = 1016, CARD_H = 638;           /* 8.6 x 5.4 cm @ 300dpi */
+const CARD_W = 1011, CARD_H = 638;           /* 85.6 x 54 mm @ 300dpi */
 const CARD_AR = CARD_W / CARD_H;
 
 function mkCanvas(w, h) { const c = document.createElement('canvas'); c.width = w | 0; c.height = h | 0; return c; }
@@ -345,7 +345,7 @@ function warpCard(srcCanvas, quad) {
 }
 
 /* --- one sheet: front on top, back below, 5 mm gap, white background --- */
-const SHEET_W = 1016, SHEET_H = 1335, SHEET_GAP = 59;
+const SHEET_W = CARD_W, SHEET_H = 1335, SHEET_GAP = 59;
 function composeSheet(front, back) {
   const c = mkCanvas(SHEET_W, SHEET_H), x = cx(c);
   x.fillStyle = '#ffffff'; x.fillRect(0, 0, SHEET_W, SHEET_H);
@@ -610,55 +610,28 @@ function fallbackQuad(srcCanvas, guide) {
 
 function analyze(srcCanvas, guide) {
   const fails = [], m = {};
-  const det = findCard(srcCanvas);
-  m.detected = !!(det && det.found);
-  let quad = null;
-  if (det && det.found) {
-    m.ar = det.ar; m.support = det.support; m.areaFrac = det.area / (det.w * det.h);
-    const minSup = Math.min.apply(null, det.support);
-    const arErr = Math.abs(det.ar - CARD_AR) / CARD_AR;
-    m.minSupport = minSup; m.arErr = arErr;
-    /* trust the detected quad only when it is clearly the card and sits roughly
-       inside the guide frame; otherwise we crop the guide region */
-    let iou = null;
-    if (guide) {
-      const gr = { x0: guide.x / srcCanvas.width, y0: guide.y / srcCanvas.height, x1: (guide.x + guide.w) / srcCanvas.width, y1: (guide.y + guide.h) / srcCanvas.height };
-      const qn = det.quad.map(function (p) { return [p[0] / srcCanvas.width, p[1] / srcCanvas.height]; });
-      iou = iouRectQuad(gr, qn);
-      m.iou = iou;
-    }
-    if (minSup >= LIM.trustSupport && arErr <= LIM.trustAspect && m.areaFrac >= LIM.trustArea && (iou === null || iou >= LIM.trustIou)) quad = det.quad;
-  }
-  if (!quad) { quad = fallbackQuad(srcCanvas, guide); m.fallback = true; } else { m.fallback = false; }
-  if (guide) {
-    const gr = { x0: guide.x / srcCanvas.width, y0: guide.y / srcCanvas.height, x1: (guide.x + guide.w) / srcCanvas.width, y1: (guide.y + guide.h) / srcCanvas.height };
-    const qn = quad.map(function (p) { return [p[0] / srcCanvas.width, p[1] / srcCanvas.height]; });
-    m.iou = iouRectQuad(gr, qn);
-    m.cover = Math.abs(polyArea(qn)) / ((gr.x1 - gr.x0) * (gr.y1 - gr.y0));
-  }
-  /* the frame itself is not a rejection reason: the crop follows the card when it
-     is clear, otherwise the guide region */
+  /* predictable beats clever: the crop is exactly the guide frame the user sees,
+     scaled to the card size. No detection, no warping to a found quad. */
+  let quad;
+  if (guide && guide.w > 8 && guide.h > 8) { quad = rectToQuad(guide); m.crop = 'frame'; }
+  else { quad = fallbackQuad(srcCanvas, null); m.crop = 'centre'; }
   const q = quad;
   const wTop = dist(q[0], q[1]), wBot = dist(q[3], q[2]), hL = dist(q[0], q[3]), hR = dist(q[1], q[2]);
   m.wTop = wTop; m.wBot = wBot; m.hL = hL; m.hR = hR;
-  const skewW = Math.abs(wTop - wBot) / Math.max(wTop, wBot);
-  const skewH = Math.abs(hL - hR) / Math.max(hL, hR);
-  m.skew = Math.max(skewW, skewH);
   const longE = Math.max(wTop, wBot, hL, hR), shortE = Math.min(wTop, wBot, hL, hR);
   m.srcW = longE; m.srcH = shortE;
   if (longE < CARD_W * LIM.resTol) fails.push('res');
   const card = warpCard(srcCanvas, q);
-  if (!card) { fails.push('shape'); return { ok: false, fails: fails, m: m, det: det }; }
+  if (!card) { fails.push('shape'); return { ok: false, fails: fails, m: m }; }
   const mm = cardMetrics(card);
   for (const k in mm) m[k] = mm[k];
-  /* quality: reject only when the result would genuinely be unusable */
+  /* quality: a normal photo passes, a genuinely unusable one is sent back */
   if (mm.lapVar < LIM.minLap) fails.push('blur');
-  /* blown out only matters when it also destroys the data (no ink/paper contrast left) */
   if ((mm.clipHigh > LIM.maxClipHigh && mm.contrast < 90) || (mm.mean > 248 && mm.p05 > 235)) fails.push('bright');
   if (mm.mean < LIM.minMean || mm.clipLow > LIM.maxClipLow) fails.push('dark');
   if (mm.glareBlob > LIM.maxGlare) fails.push('glare');
   if (mm.contrast < LIM.minContrast) fails.push('contrast');
-  return { ok: fails.length === 0, fails: fails, m: m, det: det, card: card };
+  return { ok: fails.length === 0, fails: fails, m: m, card: card };
 }
 
 /* ===== ui ===== */
