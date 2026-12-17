@@ -358,12 +358,13 @@ function composeSheet(front, back) {
 
 /* ===== analysis: locate card, measure quality, decide ===== */
 const LIM = {
-  /* the detected card is used (and straightened) only when it is clearly the card
-     and it sits roughly inside the guide frame; otherwise we crop the guide */
-  trustSupport: 0.45,
-  trustAspect: 0.25,
-  trustArea: 0.05,
-  trustIou: 0.45,
+  /* post-capture: the detected card quad is used (and straightened) only when it
+     passes every check below. Otherwise we crop the guide frame instead. */
+  trustSupport: 0.45,       /* edge support of the fitted quad */
+  trustAspect: 0.25,        /* relative tolerance around the card aspect ratio */
+  trustArea: 0.05,          /* smallest share of the photo a card may cover */
+  trustAreaMax: 0.98,
+  trustIou: 0.45,           /* overlap with the guide frame the user saw */
   minEdgeSupport: 0.45,     /* kept for diagnostics only */
   aspectTol: 0.25,          /* kept for diagnostics only */
   guideIou: 0.45,           /* kept for diagnostics only */
@@ -608,13 +609,55 @@ function fallbackQuad(srcCanvas, guide) {
   return rectToQuad({ x: x, y: y, w: w, h: h });
 }
 
+/* --- post-capture: find the card on the still, validate the quad, straighten ---
+   On a still there is no realtime budget, so the full search runs. A quad is only
+   trusted when every check passes; otherwise the caller falls back to the frame. */
+function quadAreaShare(q, sw, sh) { return polyArea(q) / (sw * sh); }
+
+function quadAspect(q) {
+  const wAvg = (dist(q[0], q[1]) + dist(q[3], q[2])) / 2;
+  const hAvg = (dist(q[0], q[3]) + dist(q[1], q[2])) / 2;
+  const a = Math.max(wAvg, hAvg), b = Math.min(wAvg, hAvg);
+  return b > 1 ? a / b : 0;
+}
+
+function quadInGuide(q, guide, sw, sh) {
+  if (!guide || !(guide.w > 8) || !(guide.h > 8)) return 1;   /* no frame on screen to compare with */
+  const nq = q.map(function (p) { return [p[0] / sw, p[1] / sh]; });
+  const rect = { x0: guide.x / sw, x1: (guide.x + guide.w) / sw, y0: guide.y / sh, y1: (guide.y + guide.h) / sh };
+  return iouRectQuad(rect, nq);
+}
+
+function detectCard(srcCanvas, guide) {
+  const sw = srcCanvas.width, sh = srcCanvas.height;
+  const out = { used: false, why: '', m: {} };
+  let d = null;
+  try { d = findCard(srcCanvas, false); } catch (e) { d = null; }
+  if (!d || !d.found || !d.quad) { out.why = 'nocard'; return out; }
+  const q = d.quad;
+  out.m.dSupport = d.support || 0;
+  out.m.dArea = quadAreaShare(q, sw, sh);
+  out.m.dAspect = quadAspect(q);
+  out.m.dIou = quadInGuide(q, guide, sw, sh);
+  if (!(out.m.dArea >= LIM.trustArea && out.m.dArea <= LIM.trustAreaMax)) { out.why = 'area'; return out; }
+  if (!(out.m.dAspect >= CARD_AR * (1 - LIM.trustAspect) && out.m.dAspect <= CARD_AR * (1 + LIM.trustAspect))) { out.why = 'aspect'; return out; }
+  if (out.m.dIou < LIM.trustIou) { out.why = 'guide'; return out; }
+  if (out.m.dSupport < LIM.trustSupport) { out.why = 'support'; return out; }
+  out.used = true; out.quad = q;
+  return out;
+}
+
 function analyze(srcCanvas, guide) {
   const fails = [], m = {};
-  /* predictable beats clever: the crop is exactly the guide frame the user sees,
-     scaled to the card size. No detection, no warping to a found quad. */
+  /* 1) try the card itself on the still. 2) any failed check -> guide frame crop.
+     A warped image is never produced from a quad that did not pass every check. */
+  const det = detectCard(srcCanvas, guide);
+  for (const k in det.m) m[k] = det.m[k];
   let quad;
-  if (guide && guide.w > 8 && guide.h > 8) { quad = rectToQuad(guide); m.crop = 'frame'; }
+  if (det.used) { quad = det.quad; m.crop = 'card'; }
+  else if (guide && guide.w > 8 && guide.h > 8) { quad = rectToQuad(guide); m.crop = 'frame'; }
   else { quad = fallbackQuad(srcCanvas, null); m.crop = 'centre'; }
+  m.detWhy = det.why;
   const q = quad;
   const wTop = dist(q[0], q[1]), wBot = dist(q[3], q[2]), hL = dist(q[0], q[3]), hR = dist(q[1], q[2]);
   m.wTop = wTop; m.wBot = wBot; m.hL = hL; m.hR = hR;
@@ -721,6 +764,13 @@ function reasons(rep) {
   return h;
 }
 
+/* two frames + a task tick, so a state change is actually on screen before heavy work */
+function paint() {
+  return new Promise(function (r) {
+    requestAnimationFrame(function () { requestAnimationFrame(function () { setTimeout(r, 0); }); });
+  });
+}
+
 function addBtn(cls, text, fn) {
   const b = document.createElement('button');
   if (cls) b.className = cls;
@@ -736,10 +786,11 @@ async function handleSource(canvas, guideRect) {
   screen('scResult');
   const box = $('verdict');
   box.className = 'card';
-  box.innerHTML = '<p class="vtitle"><span class="spin"></span> بنفحص الصورة…</p>';
+  box.innerHTML = '<p class="vtitle"><span class="spin"></span> جارٍ المعالجة…</p>';
   $('resPreview').classList.add('hidden');
   $('resActions').innerHTML = '';
-  await new Promise(function (r) { setTimeout(r, 30); });
+  /* let the processing state paint before the still is worked on */
+  await paint();
   let rep;
   try { rep = analyze(canvas, guideRect || null); } catch (e) { rep = { ok: false, fails: ['none'], m: {} }; }
   S.busy = false;
