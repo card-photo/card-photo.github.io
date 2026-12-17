@@ -630,6 +630,17 @@ function quadInGuide(q, guide, sw, sh) {
   return iouRectQuad(rect, nq);
 }
 
+/* a card that runs off the edge of the photo was not fully photographed, so a
+   warp of it would invent pixels: that quad is never trusted */
+function quadInside(q, sw, sh) {
+  const mx = sw * 0.01, my = sh * 0.01;
+  for (let i = 0; i < q.length; i++) {
+    const p = q[i];
+    if (p[0] < mx || p[0] > sw - mx || p[1] < my || p[1] > sh - my) return false;
+  }
+  return true;
+}
+
 function detectCard(srcCanvas, guide) {
   const sw = srcCanvas.width, sh = srcCanvas.height;
   const out = { used: false, why: '', m: {} };
@@ -643,6 +654,7 @@ function detectCard(srcCanvas, guide) {
   out.m.dAspect = quadAspect(q);
   out.m.dIou = quadInGuide(q, guide, sw, sh);
   if (!(out.m.dArea >= LIM.trustArea && out.m.dArea <= LIM.trustAreaMax)) { out.why = 'area'; return out; }
+  if (!quadInside(q, sw, sh)) { out.why = 'edge'; return out; }
   if (!(out.m.dAspect >= CARD_AR * (1 - LIM.trustAspect) && out.m.dAspect <= CARD_AR * (1 + LIM.trustAspect))) { out.why = 'aspect'; return out; }
   if (out.m.dIou < LIM.trustIou) { out.why = 'guide'; return out; }
   if (out.m.dSupport < LIM.trustSupport) { out.why = 'support'; return out; }
