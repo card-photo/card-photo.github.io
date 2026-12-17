@@ -379,6 +379,27 @@ const LIM = {
   minContrast: 70
 };
 
+/* --- what makes it a national ID card, and which side ---
+   every threshold is named so it can be tuned without hunting through code */
+const ID = {
+  inkDark: 60,              /* a pixel this dark counts as printed ink */
+  inkMin: 0.030,            /* less ink than this and nothing is printed on it */
+  inkMax: 0.62,             /* more than this and the crop is mostly dark, not a card */
+  bandMinInk: 0.015,        /* a row of pixels with this much ink is part of a text band */
+  bandMinRows: 3,           /* a band must be at least this many rows tall */
+  bandsMin: 4,              /* a real card carries several rows of print */
+  edgeThr: 42,              /* gradient magnitude that counts as an edge */
+  edgeMin: 0.010,           /* printed content gives at least this much edge density */
+  photoMeanMin: 40,         /* the personal photo is a mid-tone block... */
+  photoMeanMax: 175,        /* ...not blank paper and not a solid dark bar */
+  photoInkMin: 0.10,        /* and it carries detail, so some of it is dark */
+  photoInkMax: 0.90,
+  photoMinShare: 0.055,     /* a photo covers at least this much of the card */
+  photoMinW: 0.12,          /* and is at least this wide... */
+  photoMinH: 0.22,          /* ...and this tall, as a share of the card */
+  frameTol: 0.02            /* how far past the guide frame a corner may sit */
+};
+
 function otsu(g) {
   const hist = new Float64Array(256);
   for (let i = 0; i < g.length; i++) hist[Math.min(255, Math.max(0, g[i] | 0))]++;
@@ -583,7 +604,10 @@ const MSG = {
   glare: 'انعكاس ضوء على البيانات. غيّر زاوية الإضاءة وأعد التصوير.',
   contrast: 'الصورة باهتة. أعد التصوير.',
   res: 'الصورة صغيرة. قرّب الهاتف من البطاقة وأعد التصوير.',
-  frame: 'ضع البطاقة كاملة داخل الإطار وأعد التصوير.',
+  notcard: 'هذه ليست بطاقة. صوّر بطاقة الرقم القومي.',
+  incomplete: 'البطاقة ناقصة. ضع البطاقة كاملة داخل الإطار وأعد التصوير.',
+  notfront: 'هذه ليست الواجهة الأمامية. صوّر الوجه الأمامي.',
+  notback: 'هذه ليست الواجهة الخلفية. اقلب البطاقة وصوّر الظهر.',
   shape: 'الصورة غير واضحة. ثبّت الهاتف وأعد التصوير.',
   none: 'الصورة غير واضحة. ثبّت الهاتف وأعد التصوير.'
 };
@@ -607,6 +631,19 @@ function quadInGuide(q, guide, sw, sh) {
   const nq = q.map(function (p) { return [p[0] / sw, p[1] / sh]; });
   const rect = { x0: guide.x / sw, x1: (guide.x + guide.w) / sw, y0: guide.y / sh, y1: (guide.y + guide.h) / sh };
   return iouRectQuad(rect, nq);
+}
+
+/* the whole card has to sit inside the frame the user saw, not just near it */
+function quadInFrame(q, guide, sw, sh) {
+  if (!guide || !(guide.w > 8) || !(guide.h > 8)) return true;
+  const tol = Math.min(guide.w, guide.h) * ID.frameTol;
+  const x0 = guide.x - tol, x1 = guide.x + guide.w + tol;
+  const y0 = guide.y - tol, y1 = guide.y + guide.h + tol;
+  for (let i = 0; i < q.length; i++) {
+    const p = q[i];
+    if (p[0] < x0 || p[0] > x1 || p[1] < y0 || p[1] > y1) return false;
+  }
+  return true;
 }
 
 /* a card that runs off the edge of the photo was not fully photographed, so a
@@ -634,6 +671,7 @@ function detectCard(srcCanvas, guide) {
   out.m.dIou = quadInGuide(q, guide, sw, sh);
   if (!(out.m.dArea >= LIM.trustArea && out.m.dArea <= LIM.trustAreaMax)) { out.why = 'area'; return out; }
   if (!quadInside(q, sw, sh)) { out.why = 'edge'; return out; }
+  if (!quadInFrame(q, guide, sw, sh)) { out.why = 'clipped'; return out; }
   if (!(out.m.dAspect >= CARD_AR * (1 - LIM.trustAspect) && out.m.dAspect <= CARD_AR * (1 + LIM.trustAspect))) { out.why = 'aspect'; return out; }
   if (out.m.dIou < LIM.trustIou) { out.why = 'guide'; return out; }
   if (out.m.dSupport < LIM.trustSupport) { out.why = 'support'; return out; }
@@ -641,14 +679,98 @@ function detectCard(srcCanvas, guide) {
   return out;
 }
 
-function analyze(srcCanvas, guide) {
+/* --- what is printed on the card, and which side it is --- */
+function contentMetrics(card) {
+  const W = card.width, H = card.height, N = W * H;
+  const id = cx(card).getImageData(0, 0, W, H);
+  const g = lumaOf(id);
+  const inkMask = new Uint8Array(N);
+  let ink = 0;
+  for (let i = 0; i < N; i++) { if (g[i] < ID.inkDark) { inkMask[i] = 1; ink++; } }
+  const inkShare = ink / N;
+  /* horizontal text bands: rows that carry print, grouped into lines */
+  const rowInk = new Float32Array(H);
+  for (let y = 0; y < H; y++) {
+    let c = 0; const o = y * W;
+    for (let x = 0; x < W; x++) c += inkMask[o + x];
+    rowInk[y] = c / W;
+  }
+  let bands = 0, run = 0;
+  for (let y = 0; y < H; y++) {
+    if (rowInk[y] >= ID.bandMinInk) run++;
+    else { if (run >= ID.bandMinRows) bands++; run = 0; }
+  }
+  if (run >= ID.bandMinRows) bands++;
+  const mag = sobel(g, W, H);
+  let ed = 0;
+  for (let i = 0; i < N; i++) if (mag[i] > ID.edgeThr) ed++;
+  const edgeDensity = ed / N;
+  /* the personal photo: the largest connected block of busy mid-tone cells */
+  const GX = 32, GY = 20;
+  const busy = new Uint8Array(GX * GY);
+  for (let gy = 0; gy < GY; gy++) for (let gx = 0; gx < GX; gx++) {
+    const x0 = Math.floor(gx * W / GX), x1 = Math.floor((gx + 1) * W / GX);
+    const y0 = Math.floor(gy * H / GY), y1 = Math.floor((gy + 1) * H / GY);
+    let sum = 0, n = 0, ic = 0;
+    for (let y = y0; y < y1; y++) {
+      const o = y * W;
+      for (let x = x0; x < x1; x++) { const i = o + x; sum += g[i]; n++; ic += inkMask[i]; }
+    }
+    if (!n) continue;
+    const mean = sum / n, inf = ic / n;
+    busy[gy * GX + gx] = (mean >= ID.photoMeanMin && mean <= ID.photoMeanMax && inf >= ID.photoInkMin && inf <= ID.photoInkMax) ? 1 : 0;
+  }
+  const seen = new Uint8Array(GX * GY);
+  let best = { n: 0, x0: 0, y0: 0, x1: 0, y1: 0 };
+  for (let i = 0; i < busy.length; i++) {
+    if (!busy[i] || seen[i]) continue;
+    const stack = [i]; seen[i] = 1;
+    let n = 0, bx0 = GX, by0 = GY, bx1 = -1, by1 = -1;
+    while (stack.length) {
+      const k = stack.pop(), ax = k % GX, ay = (k - ax) / GX;
+      n++;
+      if (ax < bx0) bx0 = ax; if (ax > bx1) bx1 = ax;
+      if (ay < by0) by0 = ay; if (ay > by1) by1 = ay;
+      for (let t = 0; t < 4; t++) {
+        const nx = ax + (t === 0 ? -1 : t === 1 ? 1 : 0), ny = ay + (t === 2 ? -1 : t === 3 ? 1 : 0);
+        if (nx < 0 || ny < 0 || nx >= GX || ny >= GY) continue;
+        const j = ny * GX + nx;
+        if (busy[j] && !seen[j]) { seen[j] = 1; stack.push(j); }
+      }
+    }
+    if (n > best.n) best = { n: n, x0: bx0, y0: by0, x1: bx1, y1: by1 };
+  }
+  const share = best.n / (GX * GY);
+  const bw = best.n ? (best.x1 - best.x0 + 1) / GX : 0;
+  const bh = best.n ? (best.y1 - best.y0 + 1) / GY : 0;
+  const left = best.n ? best.x0 / GX : 0;
+  const hasPhoto = share >= ID.photoMinShare && bw >= ID.photoMinW && bh >= ID.photoMinH;
+  const isCard = inkShare >= ID.inkMin && inkShare <= ID.inkMax && bands >= ID.bandsMin && edgeDensity >= ID.edgeMin;
+  return {
+    isCard: isCard, hasPhoto: hasPhoto,
+    m: { ink: inkShare, bands: bands, edge: edgeDensity, photoShare: share, photoW: bw, photoH: bh, photoLeft: left }
+  };
+}
+
+/* the front carries the personal photo; the back has none */
+function sideProblem(cm, step) {
+  if (step === 'back') return cm.hasPhoto ? 'notback' : null;
+  return cm.hasPhoto ? null : 'notfront';
+}
+
+function analyze(srcCanvas, guide, step) {
   const fails = [], m = {};
   /* the validated quad is the only route to a result. If the page did not find the
      whole card there is no output at all: it is a retake, never a frame crop. */
   const det = detectCard(srcCanvas, guide);
   for (const k in det.m) m[k] = det.m[k];
   m.detWhy = det.why || '';
-  if (!det.used) { m.crop = 'none'; return { ok: false, fails: ['frame'], m: m }; }
+  if (!det.used) {
+    m.crop = 'none';
+    const why = det.why;
+    const cut = (why === 'edge' || why === 'clipped' || why === 'guide' || why === 'area');
+    return { ok: false, fails: [cut ? 'incomplete' : 'notcard'], m: m };
+  }
   const q = det.quad;
   m.crop = 'card';
   const wTop = dist(q[0], q[1]), wBot = dist(q[3], q[2]), hL = dist(q[0], q[3]), hR = dist(q[1], q[2]);
@@ -657,7 +779,13 @@ function analyze(srcCanvas, guide) {
   m.srcW = longE; m.srcH = shortE;
   if (longE < CARD_W * LIM.resTol) fails.push('res');
   const card = warpCard(srcCanvas, q);
-  if (!card) { fails.push('shape'); return { ok: false, fails: fails, m: m }; }
+  if (!card) return { ok: false, fails: ['notcard'], m: m };
+  /* 1) is anything printed on it at all, 2) which side is it, 3) is the picture clear */
+  const cm = contentMetrics(card);
+  for (const k in cm.m) m[k] = cm.m[k];
+  if (!cm.isCard) return { ok: false, fails: ['notcard'], m: m, card: card };
+  const side = sideProblem(cm, step);
+  if (side) return { ok: false, fails: [side], m: m, card: card };
   const mm = cardMetrics(card);
   for (const k in mm) m[k] = mm[k];
   /* quality: a normal photo passes, a genuinely unusable one is sent back */
@@ -784,7 +912,7 @@ async function handleSource(canvas, guideRect) {
   /* let the processing state paint before the still is worked on */
   await paint();
   let rep;
-  try { rep = analyze(canvas, guideRect || null); } catch (e) { rep = { ok: false, fails: ['none'], m: {} }; }
+  try { rep = analyze(canvas, guideRect || null, S.step); } catch (e) { rep = { ok: false, fails: ['none'], m: {} }; }
   S.busy = false;
   const label = S.step === 'front' ? 'الوجه الأمامي' : 'الوجه الخلفي';
   $('resActions').innerHTML = '';
@@ -877,7 +1005,7 @@ $('btnShare').onclick = async function () {
   });
 };
 
-window.__cardTool = { analyze: analyze, warpCard: warpCard, composeSheet: composeSheet, LIM: LIM, MSG: MSG, S: S, sendToDrive: sendToDrive, screen: screen, openCapture: openCapture };
+window.__cardTool = { analyze: analyze, contentMetrics: contentMetrics, ID: ID, warpCard: warpCard, composeSheet: composeSheet, LIM: LIM, MSG: MSG, S: S, sendToDrive: sendToDrive, screen: screen, openCapture: openCapture };
 
 layoutGuide();
 </script>
