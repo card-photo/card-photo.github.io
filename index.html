@@ -371,12 +371,12 @@ const LIM = {
   aspectTol: 0.25,          /* kept for diagnostics only */
   guideIou: 0.45,           /* kept for diagnostics only */
   resTol: 0.38,             /* only a tiny card in the photo is rejected as too small */
-  minLap: 68,               /* Laplacian variance: a normal photo passes, a soft one does not */
+  minLap: 85,               /* Laplacian variance: a normal photo passes, a soft one does not */
   maxClipHigh: 0.22,        /* blown-out pixels */
   maxClipLow: 0.20,
-  minMean: 52, maxMean: 228,
-  maxGlare: 0.03,           /* bright, colourless, flat area = reflection */
-  minContrast: 57
+  minMean: 58, maxMean: 228,
+  maxGlare: 0.018,          /* bright, colourless, flat area = reflection */
+  minContrast: 70
 };
 
 function otsu(g) {
@@ -583,33 +583,12 @@ const MSG = {
   glare: 'انعكاس ضوء على البيانات. غيّر زاوية الإضاءة وأعد التصوير.',
   contrast: 'الصورة باهتة. أعد التصوير.',
   res: 'الصورة صغيرة. قرّب الهاتف من البطاقة وأعد التصوير.',
+  frame: 'ضع البطاقة كاملة داخل الإطار وأعد التصوير.',
   shape: 'الصورة غير واضحة. ثبّت الهاتف وأعد التصوير.',
   none: 'الصورة غير واضحة. ثبّت الهاتف وأعد التصوير.'
 };
 
 function rectToQuad(r) { return [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]]; }
-
-/* --- fallback: no confident card quad? crop the guide frame (or a centre crop) and carry on --- */
-function fallbackQuad(srcCanvas, guide) {
-  const sw = srcCanvas.width, sh = srcCanvas.height;
-  let r = null;
-  if (guide && guide.w > 8 && guide.h > 8) {
-    const ex = guide.w * 0.07, ey = guide.h * 0.07;
-    r = { x: guide.x - ex, y: guide.y - ey, w: guide.w + 2 * ex, h: guide.h + 2 * ey };
-  } else {
-    let w = sw * 0.94, h = w / CARD_AR;
-    if (h > sh * 0.94) { h = sh * 0.94; w = h * CARD_AR; }
-    r = { x: (sw - w) / 2, y: (sh - h) / 2, w: w, h: h };
-  }
-  const ccx = r.x + r.w / 2, ccy = r.y + r.h / 2;
-  let w = r.w, h = w / CARD_AR;
-  if (h > r.h) { h = r.h; w = h * CARD_AR; }
-  if (w > sw) { w = sw; h = w / CARD_AR; }
-  if (h > sh) { h = sh; w = h * CARD_AR; }
-  const x = Math.max(0, Math.min(sw - w, ccx - w / 2));
-  const y = Math.max(0, Math.min(sh - h, ccy - h / 2));
-  return rectToQuad({ x: x, y: y, w: w, h: h });
-}
 
 /* --- post-capture: find the card on the still, validate the quad, straighten ---
    On a still there is no realtime budget, so the full search runs. A quad is only
@@ -664,16 +643,14 @@ function detectCard(srcCanvas, guide) {
 
 function analyze(srcCanvas, guide) {
   const fails = [], m = {};
-  /* 1) try the card itself on the still. 2) any failed check -> guide frame crop.
-     A warped image is never produced from a quad that did not pass every check. */
+  /* the validated quad is the only route to a result. If the page did not find the
+     whole card there is no output at all: it is a retake, never a frame crop. */
   const det = detectCard(srcCanvas, guide);
   for (const k in det.m) m[k] = det.m[k];
-  let quad;
-  if (det.used) { quad = det.quad; m.crop = 'card'; }
-  else if (guide && guide.w > 8 && guide.h > 8) { quad = rectToQuad(guide); m.crop = 'frame'; }
-  else { quad = fallbackQuad(srcCanvas, null); m.crop = 'centre'; }
-  m.detWhy = det.why;
-  const q = quad;
+  m.detWhy = det.why || '';
+  if (!det.used) { m.crop = 'none'; return { ok: false, fails: ['frame'], m: m }; }
+  const q = det.quad;
+  m.crop = 'card';
   const wTop = dist(q[0], q[1]), wBot = dist(q[3], q[2]), hL = dist(q[0], q[3]), hR = dist(q[1], q[2]);
   m.wTop = wTop; m.wBot = wBot; m.hL = hL; m.hR = hR;
   const longE = Math.max(wTop, wBot, hL, hR), shortE = Math.min(wTop, wBot, hL, hR);
