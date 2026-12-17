@@ -528,7 +528,14 @@ function cardMetrics(cardCanvas) {
   }
   const lm = ls / ln, lapVar = ls2 / ln - lm * lm;
   /* glare: bright patches that lost all texture */
-  const paper = pct(g, 0.80);
+  /* paper tone = median of the bright class, so a crop that includes background
+     does not drag the reference down and fake a reflection */
+  let paper;
+  (function () {
+    const tb = otsu(g), bright = [];
+    for (let i = 0; i < g.length; i += 3) if (g[i] > tb) bright.push(g[i]);
+    paper = bright.length > 64 ? pct(Float32Array.from(bright), 0.50) : pct(g, 0.80);
+  })();
   const gw = W >> 2, gh = H >> 2, bm = new Uint8Array(gw * gh);
   for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
     let s1 = 0, s2 = 0, n = 0;
